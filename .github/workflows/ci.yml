@@ -10,7 +10,7 @@ on:
 env:
   # ComplianceAsCode/content commit the integration tests run against. Bump it
   # when the "Content drift" workflow passes against content master.
-  CONTENT_REF: aa9bac97e93f50c2db47106d3d63ed11ca4cd92e
+  CONTENT_REF: 78571eb5cdf089421e72075e9290ea08fa4501b4
 
 jobs:
   test:
