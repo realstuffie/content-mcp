@@ -10,7 +10,6 @@ MCP (Model Context Protocol) server for the ComplianceAsCode/content project, en
 This fork of [ComplianceAsCode/content-mcp](https://github.com/ComplianceAsCode/content-mcp) fixes the places where the server misread current ComplianceAsCode content. Upstream has had no commits since March 2026. Each fix is a separate commit with tests, so it can go upstream as its own pull request.
 
 [![CI](https://github.com/realstuffie/content-mcp/actions/workflows/ci.yml/badge.svg?branch=fixes)](https://github.com/realstuffie/content-mcp/actions/workflows/ci.yml)
-[![Content drift](https://github.com/realstuffie/content-mcp/actions/workflows/content-drift.yml/badge.svg)](https://github.com/realstuffie/content-mcp/actions/workflows/content-drift.yml)
 
 Measured against ComplianceAsCode/content master at `f09d243` (2026-11-04):
 

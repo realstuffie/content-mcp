@@ -22,7 +22,7 @@ pytest tests/unit/test_validators.py      # single file
 pytest tests/unit/test_validators.py::TestRuleValidator::test_valid_rule -x  # single test, stop on first failure
 ```
 
-Integration tests auto-detect a ComplianceAsCode/content repo and skip if none is found. CI runs them against the content commit pinned as `CONTENT_REF` in `.github/workflows/ci.yml`, and the weekly "Content drift" workflow runs them against content master; bump the pin when that workflow passes. To enable them locally:
+Integration tests auto-detect a ComplianceAsCode/content repo and skip if none is found. CI runs them against ComplianceAsCode/content master on every push and pull request to main and every Monday, and prints the content commit it tested. A manual run can name another content branch, tag or commit (`content_ref`). To enable them locally:
 ```bash
 CONTENT_REPO=/path/to/content pytest tests/integration/   # explicit path
 # or clone to ~/.content-agent/content (auto-detected)
