@@ -92,4 +92,11 @@ class TestPoliciesWithoutAProduct:
 
         index = ControlDiscovery().get_control_rule_index(control_ids=["nist_800_53"])
 
-        assert {r.product for r in index.requirements} == {"fedora", "rhel8", "rhel9", "rhel10"}
+        # Products gain NIST 800-53 files over time (almalinux9 did in content 0710dc54a8),
+        # so take the list from the content tree, with a floor so the test can't pass empty.
+        with_nist = {
+            f.parent.parent.name
+            for f in real_content_repo.path.glob("products/*/controls/nist_800_53.yml")
+        }
+        assert {"fedora", "rhel8", "rhel9", "rhel10"} <= with_nist
+        assert {r.product for r in index.requirements} == with_nist
