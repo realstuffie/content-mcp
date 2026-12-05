@@ -12,10 +12,12 @@ expands files for many products. The environment holds on to:
   variables from there, so after a rhel9 expansion, an ubuntu2204 rule's
   describe_package_install() still said `dnf install`.
 
-expand_yaml() keeps one environment for each set of variables and puts it in
-ssg.jinja before expanding. It turns each environment's template cache off, so
-every expansion reads its file. When a macro file, a product.yml or a
-product_properties file changes, it drops all of them.
+expand_yaml() and expand_file() keep one environment for each set of variables
+and put it in ssg.jinja before expanding. They turn each environment's template
+cache off, so every expansion reads its file. When a macro file, a product.yml
+or a product_properties file changes, they drop all of them. Other ssg calls
+that expand files, such as ssg.build_yaml.Rule.from_yaml(), run inside
+environment_for() to get the same environments.
 
 Making an environment compiles the macros, about 0.5 s. A bytecode cache in a
 temporary directory, which ssg.jinja supports, cuts that to about 13 ms for
@@ -29,6 +31,8 @@ import logging
 import shutil
 import tempfile
 from collections import OrderedDict
+from collections.abc import Iterator
+from contextlib import contextmanager
 from types import ModuleType
 from typing import Any
 
@@ -64,6 +68,41 @@ def expand_yaml(ssg_yaml: Any, path: Any, substitutions: dict[str, Any]) -> Any:
     if jinja is None:
         return ssg_yaml.open_and_expand(str(path), substitutions)
 
+    with environment_for(jinja, substitutions) as variables:
+        return ssg_yaml.open_and_expand(str(path), variables)
+
+
+def expand_file(
+    jinja: Any,
+    path: Any,
+    substitutions: dict[str, Any],
+    file_variables: dict[str, Any] | None = None,
+) -> str:
+    """Expand a text file, such as a test scenario, with jinja.process_file().
+
+    Callers pass the ssg.jinja module. `substitutions` choose the environment:
+    they are the variables macros read, such as a product's. `file_variables`,
+    such as a rule's ID or a template's parameters, are added for this file
+    only, so files with different ones share an environment. Neither dict is
+    changed.
+    """
+    with environment_for(jinja, substitutions) as variables:
+        # Make the environment from `substitutions` alone when there is none yet;
+        # process_file() would make it from the file's variables too
+        jinja._get_jinja_environment(variables)
+        expanded: str = jinja.process_file(str(path), {**variables, **(file_variables or {})})
+        return expanded
+
+
+@contextmanager
+def environment_for(jinja: Any, substitutions: dict[str, Any]) -> Iterator[dict[str, Any]]:
+    """Put the environment for `substitutions` in ssg.jinja while the block runs.
+
+    Yields a copy of `substitutions` with the bytecode cache settings, for the
+    expansions the block makes. When the block ends, the environment's template
+    cache is turned off and the environment is kept for the next call with the
+    same variables.
+    """
     _drop_stale_environments()
     key = _variables_key(substitutions)
     environment = _environments.get(key)
@@ -73,7 +112,7 @@ def expand_yaml(ssg_yaml: Any, path: Any, substitutions: dict[str, Any]) -> Any:
     variables = dict(substitutions)
     variables.update(jinja2_cache_enabled="true", jinja2_cache_dir=_bytecode_cache_dir())
     try:
-        return ssg_yaml.open_and_expand(str(path), variables)
+        yield variables
     finally:
         made = _environment(jinja)
         if made is not None:

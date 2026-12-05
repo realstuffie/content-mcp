@@ -240,6 +240,72 @@ Get detailed information about a profile.
 
 **Returns:** ProfileDetails object
 
+#### get_scenario_packages
+
+List the packages a product's test scenarios declare and install. Scenarios are loaded the way Automatus loads them for the product: the rule's own tests plus its template's, expanded with the test suite's variables. Give exactly one of `rule_ids`, `profile_id` or `template`.
+
+**Parameters:**
+- `product` (string, required): Product ID (e.g., "ubuntu2604", "rhel9")
+- `rule_ids` (array of strings, optional): Rules to read
+- `profile_id` (string, optional): Read the rules this profile selects for the product
+- `template` (string, optional): Read the rules that use this template for the product. A rule that picks its template with Jinja2 counts when it picks this one.
+- `include_all` (boolean, optional, default: false): List every scenario that applies, not only those that declare or install packages
+
+**Returns:** ScenarioPackages object
+
+Each scenario lists:
+- `packages`: the names in its `# packages =` header. Automatus installs them before any scenario runs, and skips the scenario when the test image's repositories lack one.
+- `installs`: those names after the product's `platform_package_overrides`, which is what Automatus installs.
+- `script_installs`: the packages the scenario's `dnf`, `yum`, `apt-get`, `apt` or `zypper` install commands name. They're parsed from the expanded script, so packages named by shell variables or installed by sourced files aren't found.
+- `undeclared`: script installs in neither `packages` nor `installs`. Where the test image lacks one, the scenario fails in setup instead of being skipped.
+
+Scenarios whose `# platform =` doesn't match the product are counted in `not_applicable`, not listed. The top-level `packages` lists each package in `installs` once, with the rules that need it. Rule IDs the product has no rule for go in `unknown_rules`, and a rule that fails to load or a scenario that fails to expand goes in `errors`.
+
+**Example** (`rule_ids: ["file_cron_deny_not_exist", "firewall_single_service_active"]` for `ubuntu2604`, one scenario shown per rule):
+```json
+{
+  "product": "ubuntu2604",
+  "selection": "2 rule IDs",
+  "rules": [
+    {
+      "rule_id": "file_cron_deny_not_exist",
+      "template": "file_existence",
+      "scenario_count": 2,
+      "not_applicable": 0,
+      "scenarios": [
+        {
+          "name": "dne.pass.sh",
+          "source": "rule",
+          "packages": ["crontabs"],
+          "installs": ["cron"],
+          "script_installs": [],
+          "undeclared": []
+        }
+      ]
+    },
+    {
+      "rule_id": "firewall_single_service_active",
+      "template": null,
+      "scenario_count": 3,
+      "not_applicable": 0,
+      "scenarios": [
+        {
+          "name": "multiple.fail.sh",
+          "source": "rule",
+          "packages": [],
+          "installs": [],
+          "script_installs": ["iptables", "nftables", "ufw"],
+          "undeclared": ["iptables", "nftables", "ufw"]
+        }
+      ]
+    }
+  ],
+  "packages": [{"package": "cron", "rules": ["file_cron_deny_not_exist"]}],
+  "unknown_rules": [],
+  "errors": []
+}
+```
+
 ### Rule Validation
 
 Agents with file access can draft rules directly and submit their YAML for
@@ -802,6 +868,32 @@ List requirements in a control file that need rule mappings. Returns requirement
   platforms: string[];
   template?: Record<string, any>;
   has_build_artifacts: Record<string, boolean>;
+}
+```
+
+### ScenarioPackages
+
+```typescript
+{
+  product: string;
+  selection: string;
+  rules: {
+    rule_id: string;
+    template?: string;
+    scenario_count: number;
+    not_applicable: number;
+    scenarios: {
+      name: string;
+      source: "rule" | "template";
+      packages: string[];
+      installs: string[];
+      script_installs: string[];
+      undeclared: string[];
+    }[];
+  }[];
+  packages: { package: string; rules: string[] }[];
+  unknown_rules: string[];
+  errors: { rule_id: string; scenario?: string; message: string }[];
 }
 ```
 

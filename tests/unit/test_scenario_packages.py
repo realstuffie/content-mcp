@@ -1,0 +1,107 @@
+"""Tests for reading the packages test scenarios declare and install."""
+
+from unittest.mock import patch
+
+import pytest
+
+from content_agent.core.discovery.scenarios import (
+    ScenarioDiscovery,
+    header_values,
+    map_packages,
+    script_installs,
+)
+
+
+class TestHeaderValues:
+    def test_values_are_split_on_commas_and_stripped(self):
+        text = "#!/bin/bash\n# packages = audit ,  aide\n\necho\n"
+
+        assert header_values(text, "packages") == ["audit", "aide"]
+
+    def test_first_header_counts(self):
+        text = "# packages = audit\n# packages = aide\n"
+
+        assert header_values(text, "packages") == ["audit"]
+
+    def test_missing_header(self):
+        assert header_values("#!/bin/bash\necho\n", "packages") is None
+
+    def test_empty_values_are_dropped(self):
+        assert header_values("# packages = audit,\n", "packages") == ["audit"]
+
+    def test_header_needs_its_exact_spacing(self):
+        # Automatus reads "# name = value" only
+        assert header_values("#packages=audit\n", "packages") is None
+
+
+class TestMapPackages:
+    def test_override_replaces_the_name(self):
+        assert map_packages(["audit", "aide"], {"audit": "auditd"}) == ["auditd", "aide"]
+
+    def test_empty_override_keeps_the_name(self):
+        assert map_packages(["uefi", "sssd"], {"uefi": None, "sssd": ""}) == ["uefi", "sssd"]
+
+    def test_names_that_map_to_one_package_are_listed_once(self):
+        assert map_packages(
+            ["shadow", "login_defs"], {"shadow": "login", "login_defs": "login"}
+        ) == ["login"]
+
+    def test_without_overrides(self):
+        assert map_packages(["audit"], None) == ["audit"]
+
+
+class TestScriptInstalls:
+    @pytest.mark.parametrize(
+        "script",
+        [
+            'if ! rpm -q --quiet "aide" ; then\n    dnf install -y "aide"\nfi\n',
+            'DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=60 install -y "aide"\n',
+            'zypper install -y "aide"\n',
+            "zypper -n in aide\n",
+            "yum -y install aide > /dev/null 2>&1\n",
+            "/usr/bin/dnf install -y aide\n",
+            "apt-get install -y \\\n    aide\n",
+        ],
+    )
+    def test_install_commands(self, script):
+        assert script_installs(script) == ["aide"]
+
+    def test_each_command_of_a_chain(self):
+        script = "dnf install -y bind9.18 || dnf install -y bind\n"
+
+        assert script_installs(script) == ["bind9.18", "bind"]
+
+    def test_several_packages_once_each(self):
+        script = "apt-get install -y ufw nftables\napt-get install -y ufw\n"
+
+        assert script_installs(script) == ["ufw", "nftables"]
+
+    @pytest.mark.parametrize(
+        "script",
+        [
+            "# dnf install -y aide\n",
+            "echo 'dnf install -y aide'\n",
+            "apt-get remove -y aide\n",
+            "dnf module install -y nodejs:18\n",
+            'dnf group install -y "Server with GUI"\n',
+            'apt-get install -y "$package"\n',
+            "dnf install -y /tmp/aide.rpm\n",
+            "apt-cache policy aide\n",
+            "pip install aide\n",
+        ],
+    )
+    def test_other_commands_are_not_installs(self, script):
+        assert script_installs(script) == []
+
+
+class TestSelectors:
+    @pytest.mark.parametrize(
+        "selectors",
+        [{}, {"rule_ids": ["a"], "template": "package_removed"}],
+    )
+    def test_exactly_one_selector(self, selectors):
+        with patch("content_agent.core.discovery.scenarios.get_content_repository"):
+            discovery = ScenarioDiscovery()
+
+        with pytest.raises(ValueError, match="rule_ids, profile_id or template"):
+            discovery.get_scenario_packages("rhel9", **selectors)

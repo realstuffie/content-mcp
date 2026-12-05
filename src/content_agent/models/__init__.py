@@ -48,6 +48,14 @@ from content_agent.models.rule import (
     ValidationError,
     ValidationResult,
 )
+from content_agent.models.scenario import (
+    PackageUse,
+    RuleScenarioPackages,
+    ScenarioError,
+    ScenarioPackageInfo,
+    ScenarioPackages,
+    ScenarioSource,
+)
 from content_agent.models.test import (
     TestJobId,
     TestJobStatus,
@@ -105,6 +113,13 @@ __all__ = [
     "RuleSearchResult",
     "ValidationError",
     "ValidationResult",
+    # Scenario models
+    "PackageUse",
+    "RuleScenarioPackages",
+    "ScenarioError",
+    "ScenarioPackageInfo",
+    "ScenarioPackages",
+    "ScenarioSource",
     # Test models
     "TestJobId",
     "TestJobStatus",

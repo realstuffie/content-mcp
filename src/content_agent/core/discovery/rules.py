@@ -13,7 +13,7 @@ import logging
 from collections.abc import Callable, Iterator
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import yaml
 
@@ -36,6 +36,10 @@ from content_agent.models import (
     RuleRenderedContent,
     RuleSearchResult,
 )
+
+if TYPE_CHECKING:
+    from content_agent.core.discovery.profile_resolution import ProfileRuleResolver
+    from content_agent.core.discovery.profiles import ProfileDiscovery
 
 logger = logging.getLogger(__name__)
 
@@ -354,7 +358,6 @@ class RuleDiscovery:
         as ``cis_rhel9:all:l2_server`` expand to the rules of the selected requirements,
         ``extends`` adds the parent profile's rules, and ``!rule`` entries remove rules.
         """
-        from content_agent.core.discovery.profile_resolution import ProfileRuleResolver
         from content_agent.core.discovery.profiles import ProfileDiscovery
 
         logger.info("Building profile-to-rule reverse index")
@@ -362,21 +365,7 @@ class RuleDiscovery:
         self._hidden_profile_rules = {}
 
         profile_discovery = ProfileDiscovery()
-        product_rules: dict[str, set[str] | None] = {}
-        directory_rules: dict[Path, set[str]] = {}
-
-        def known_rules(product: str) -> set[str] | None:
-            if product not in product_rules:
-                product_rules[product] = product_rule_ids(
-                    self.content_repo.path, product, directory_rules
-                )
-            return product_rules[product]
-
-        resolver = ProfileRuleResolver(
-            profile_discovery,
-            rule_filter=self._profile_rule_filter(),
-            product_rules=known_rules,
-        )
+        resolver = self._profile_resolver(profile_discovery)
         profiles_result = profile_discovery.list_profiles(include_hidden=True)
 
         for profile_summary in profiles_result.items:
@@ -393,6 +382,38 @@ class RuleDiscovery:
         logger.info(
             f"Profile rule index built: {len(self._profile_rule_index)} rules across profiles"
         )
+
+    def _profile_resolver(self, profile_discovery: "ProfileDiscovery") -> "ProfileRuleResolver":
+        """Return a resolver that selects rules the way the build does."""
+        from content_agent.core.discovery.profile_resolution import ProfileRuleResolver
+
+        product_rules: dict[str, set[str] | None] = {}
+        directory_rules: dict[Path, set[str]] = {}
+
+        def known_rules(product: str) -> set[str] | None:
+            if product not in product_rules:
+                product_rules[product] = product_rule_ids(
+                    self.content_repo.path, product, directory_rules
+                )
+            return product_rules[product]
+
+        return ProfileRuleResolver(
+            profile_discovery,
+            rule_filter=self._profile_rule_filter(),
+            product_rules=known_rules,
+        )
+
+    def rules_in_profile(self, product: str, profile_id: str) -> set[str] | None:
+        """Return the rules a profile selects for a product, or None if it has no such profile.
+
+        Hidden profiles are resolved too.
+        """
+        from content_agent.core.discovery.profiles import ProfileDiscovery
+
+        profile_discovery = ProfileDiscovery()
+        if profile_discovery.get_profile_details(profile_id, product) is None:
+            return None
+        return self._profile_resolver(profile_discovery).resolve_profile(product, profile_id)
 
     def _profile_rule_filter(self) -> Callable[[str, str, str], bool] | None:
         """Return a filter that applies profiles' filter_rules the way the build does.

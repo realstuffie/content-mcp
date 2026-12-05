@@ -28,11 +28,16 @@ def _fake_jinja(old_style: bool = False) -> types.ModuleType:
             jinja._jinja_env = _Environment(substitutions)
         return jinja._jinja_env
 
+    def process_file(path, substitutions):
+        environment = _get_jinja_environment(substitutions)
+        return {"path": path, "environment": environment, "variables": substitutions}
+
     if old_style:
         _get_jinja_environment.env = None
     else:
         jinja._jinja_env = None
     jinja._get_jinja_environment = _get_jinja_environment
+    jinja.process_file = process_file
     return jinja
 
 
@@ -199,3 +204,39 @@ def test_input_change_drops_every_environment(repo):
 
     assert _expand(jinja, repo / "rule.yml", "rhel9")["environment"] is not rhel
     assert _expand(jinja, repo / "rule.yml", "ubuntu2204")["environment"] is not ubuntu
+
+
+def _expand_file(jinja, path: Path, product: str = "rhel9", file_variables=None):
+    return jinja_expansion.expand_file(jinja, path, {"product": product}, file_variables)
+
+
+def test_files_with_different_variables_share_an_environment(repo):
+    jinja = _fake_jinja()
+
+    first = _expand_file(jinja, repo / "a.pass.sh", file_variables={"rule_id": "a"})
+    second = _expand_file(jinja, repo / "b.pass.sh", file_variables={"rule_id": "b"})
+
+    assert first["environment"] is second["environment"]
+    assert "rule_id" not in first["environment"].variables
+    assert (first["variables"]["rule_id"], second["variables"]["rule_id"]) == ("a", "b")
+
+
+def test_files_and_rules_share_a_product_environment(repo):
+    jinja = _fake_jinja()
+
+    rule = _expand(jinja, repo / "rule.yml")["environment"]
+    scenario = _expand_file(jinja, repo / "a.pass.sh", file_variables={"rule_id": "a"})
+
+    assert scenario["environment"] is rule
+    assert scenario["environment"].cache is None
+
+
+def test_file_expansion_leaves_the_callers_variables_unchanged(repo):
+    jinja = _fake_jinja()
+    substitutions = {"product": "rhel9"}
+    file_variables = {"rule_id": "a"}
+
+    jinja_expansion.expand_file(jinja, repo / "a.pass.sh", substitutions, file_variables)
+
+    assert substitutions == {"product": "rhel9"}
+    assert file_variables == {"rule_id": "a"}

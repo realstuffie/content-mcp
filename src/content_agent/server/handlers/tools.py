@@ -470,6 +470,38 @@ TOOLS = [
         },
     },
     {
+        "name": "get_scenario_packages",
+        "description": "List the packages a product's test scenarios declare and install. Scenarios are loaded and expanded as Automatus loads them for the product: the rule's own tests plus its template's, with the test suite's variables. packages is the '# packages =' header, which Automatus installs before any scenario runs; installs is the same names after the product's platform_package_overrides. script_installs and undeclared come from parsing install commands in the expanded script, so packages named by shell variables or installed by sourced files aren't seen. Scenarios whose '# platform =' doesn't match are counted, not listed. Give exactly one of rule_ids, profile_id or template.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "product": {
+                    "type": "string",
+                    "description": "Product ID (e.g., ubuntu2604, rhel9)",
+                },
+                "rule_ids": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Rules to read",
+                },
+                "profile_id": {
+                    "type": "string",
+                    "description": "Read the rules this profile selects for the product",
+                },
+                "template": {
+                    "type": "string",
+                    "description": "Read the rules that use this template for the product",
+                },
+                "include_all": {
+                    "type": "boolean",
+                    "description": "List every scenario that applies, not only those that declare or install packages (default: false)",
+                    "default": False,
+                },
+            },
+            "required": ["product"],
+        },
+    },
+    {
         "name": "search_control_requirements",
         "description": "Search within control files for specific requirements. Without product or control_id, policies that several products define, such as nist_800_53, are left out and listed in the result.",
         "inputSchema": {
@@ -1149,6 +1181,33 @@ async def handle_tool_call(name: str, arguments: dict[str, Any]) -> list[Any]:
                 {
                     "type": "text",
                     "text": summary + json.dumps(availability.model_dump(mode="json"), indent=2),
+                }
+            ]
+
+        elif name == "get_scenario_packages":
+            from content_agent.core.discovery.scenarios import get_scenario_packages
+
+            scenario_packages = get_scenario_packages(
+                arguments["product"],
+                rule_ids=arguments.get("rule_ids"),
+                profile_id=arguments.get("profile_id"),
+                template=arguments.get("template"),
+                include_all=arguments.get("include_all", False),
+            )
+            scenarios = [s for rule in scenario_packages.rules for s in rule.scenarios]
+            summary = (
+                f"Scenario packages for {scenario_packages.product} "
+                f"({scenario_packages.selection}): rules {len(scenario_packages.rules)}, "
+                f"scenarios that declare packages {sum(1 for s in scenarios if s.packages)}, "
+                f"that install packages they don't declare "
+                f"{sum(1 for s in scenarios if s.undeclared)}, "
+                f"packages to install {len(scenario_packages.packages)}\n\n"
+            )
+            return [
+                {
+                    "type": "text",
+                    "text": summary
+                    + json.dumps(scenario_packages.model_dump(mode="json"), indent=2),
                 }
             ]
 
