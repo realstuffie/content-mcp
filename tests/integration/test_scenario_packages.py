@@ -22,7 +22,13 @@ def _rule(result, rule_id):
 
 
 def _scenario(rule, name):
-    return next(scenario for scenario in rule.scenarios if scenario.name == name)
+    """Return the entry that lists the scenario `name`."""
+    return next(scenario for scenario in rule.scenarios if name in scenario.names)
+
+
+def _names(rule):
+    """Return the names of every scenario a rule lists, from all its entries."""
+    return [name for scenario in rule.scenarios for name in scenario.names]
 
 
 @requires_content_repo
@@ -52,15 +58,15 @@ class TestScenarioLoading:
         )
 
         rule = _rule(result, "package_openssh-server_installed")
-        assert [(s.name, s.source) for s in rule.scenarios] == [
-            ("package-installed.pass.sh", "template")
+        assert [(s.names, s.source) for s in rule.scenarios] == [
+            (["package-installed.pass.sh"], "template")
         ]
 
     def test_rules_own_file_replaces_the_templates(self, real_content_repo):
         result = _packages("ubuntu2604", rule_ids=["package_bind_removed"], include_all=True)
 
         rule = _rule(result, "package_bind_removed")
-        installed = [s for s in rule.scenarios if s.name == "package-installed.fail.sh"]
+        installed = [s for s in rule.scenarios if "package-installed.fail.sh" in s.names]
         assert [s.source for s in installed] == ["rule"]
 
     def test_script_installs_without_a_header(self, real_content_repo):
@@ -83,10 +89,48 @@ class TestScenarioLoading:
             "chronyd_run_as_chrony_user",
         )
 
-        assert not any(s.name.startswith("ubuntu_") for s in rhel.scenarios)
-        assert any(s.name.startswith("ubuntu_") for s in ubuntu.scenarios)
+        assert not any(name.startswith("ubuntu_") for name in _names(rhel))
+        assert any(name.startswith("ubuntu_") for name in _names(ubuntu))
         assert rhel.not_applicable > 0
-        assert rhel.scenario_count == len(rhel.scenarios)
+        assert rhel.scenario_count == len(_names(rhel))
+
+
+@requires_content_repo
+class TestOutputSize:
+    def test_scenarios_with_the_same_package_lists_share_an_entry(self, real_content_repo):
+        result = _packages("ubuntu2604", rule_ids=["file_cron_deny_not_exist"])
+
+        rule = _rule(result, "file_cron_deny_not_exist")
+        assert [(s.names, s.packages, s.installs) for s in rule.scenarios] == [
+            (["dne.pass.sh", "exists.fail.sh"], ["crontabs"], ["cron"])
+        ]
+
+    def test_entries_differ_and_cover_every_scenario(self, real_content_repo):
+        result = _packages("ubuntu2604", template="package_removed", include_all=True)
+
+        for rule in result.rules:
+            keys = [
+                (s.source, s.packages, s.installs, s.script_installs, s.undeclared)
+                for s in rule.scenarios
+            ]
+            assert len(keys) == len({repr(key) for key in keys}), rule.rule_id
+            assert all(s.names == sorted(s.names) for s in rule.scenarios), rule.rule_id
+            firsts = [s.names[0] for s in rule.scenarios]
+            assert firsts == sorted(firsts), rule.rule_id
+            assert len(_names(rule)) == rule.scenario_count, rule.rule_id
+
+    def test_rules_with_nothing_to_show_are_counted(self, real_content_repo):
+        rule_ids = ["account_unique_name", "file_cron_deny_not_exist"]
+
+        trimmed = _packages("ubuntu2604", rule_ids=rule_ids)
+        everything = _packages("ubuntu2604", rule_ids=rule_ids, include_all=True)
+
+        assert _rule(everything, "account_unique_name").scenarios
+        assert not any(_rule(everything, "account_unique_name").scenarios[0].packages)
+        assert [rule.rule_id for rule in trimmed.rules] == ["file_cron_deny_not_exist"]
+        assert trimmed.rules_without_packages == 1
+        assert [rule.rule_id for rule in everything.rules] == sorted(rule_ids)
+        assert everything.rules_without_packages == 0
 
 
 @requires_content_repo
@@ -126,7 +170,7 @@ class TestRuleSelection:
     def test_profile_selects_its_rules(self, real_content_repo):
         from content_agent.core.discovery.rules import RuleDiscovery
 
-        result = _packages("ubuntu2604", profile_id="cis_level1_server")
+        result = _packages("ubuntu2604", profile_id="cis_level1_server", include_all=True)
 
         expected = RuleDiscovery().rules_in_profile("ubuntu2604", "cis_level1_server")
         assert expected
@@ -158,8 +202,9 @@ class TestTool:
 
         summary, _, body = result[0]["text"].partition("\n\n")
         assert summary == (
-            "Scenario packages for ubuntu2604 (1 rule ID): rules 1, scenarios that declare "
-            "packages 2, that install packages they don't declare 0, packages to install 1"
+            "Scenario packages for ubuntu2604 (1 rule ID): rules 1, without packages 0, "
+            "scenarios that declare packages 2, that install packages they don't declare 0, "
+            "packages to install 1"
         )
         assert json.loads(body)["packages"] == [
             {"package": "cron", "rules": ["file_cron_deny_not_exist"]}
@@ -260,7 +305,7 @@ def test_scenarios_match_automatus(real_content_repo, product, template):
                 common, scenario_class, rule_dirs[rule.rule_id], product, product_yaml
             )
             applies = {name: packages for name, (packages, ok) in expected.items() if ok}
-            got = {s.name: sorted(set(s.installs)) for s in rule.scenarios}
+            got = {name: sorted(set(s.installs)) for s in rule.scenarios for name in s.names}
             assert got == applies, rule.rule_id
             assert rule.not_applicable == len(expected) - len(applies), rule.rule_id
     finally:
@@ -359,7 +404,7 @@ class TestDatastream:
         rule = _rule(result, "set_nftables_table")
         assert sce
         assert rule.check_mismatch == len(sce)
-        assert not {path.name for path in sce} & {s.name for s in rule.scenarios}
+        assert not {path.name for path in sce} & set(_names(rule))
 
     def test_rules_changed_after_the_build(self, real_content_repo, built):
         os.utime(built, (1, 1))
@@ -367,12 +412,14 @@ class TestDatastream:
         os.utime(built, (4102444800, 4102444800))  # 2100
         new = _packages("ubuntu2604", rule_ids=_SELECTED, datastream=True)
 
-        assert old.changed_since_build == sorted(rule.rule_id for rule in old.rules)
+        assert old.changed_since_build == sorted(set(_SELECTED) - set(old.not_in_datastream))
         assert new.changed_since_build == []
 
     def test_template_lists_only_its_rules_the_data_stream_lacks(self, real_content_repo, built):
-        without = _packages("ubuntu2604", template="package_installed")
-        with_datastream = _packages("ubuntu2604", template="package_installed", datastream=True)
+        without = _packages("ubuntu2604", template="package_installed", include_all=True)
+        with_datastream = _packages(
+            "ubuntu2604", template="package_installed", datastream=True, include_all=True
+        )
 
         assert [rule.rule_id for rule in with_datastream.rules] == ["package_aide_installed"]
         assert {rule.rule_id for rule in without.rules} == {
@@ -473,7 +520,7 @@ class TestErrors:
             ("package_aide_installed", "package-installed.pass.sh")
         ]
         rule = _rule(result, "package_aide_installed")
-        assert "package-installed.pass.sh" not in {s.name for s in rule.scenarios}
+        assert "package-installed.pass.sh" not in _names(rule)
         assert rule.scenarios
 
 

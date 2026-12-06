@@ -471,7 +471,7 @@ TOOLS = [
     },
     {
         "name": "get_scenario_packages",
-        "description": "List the packages a product's test scenarios declare and install. Scenarios are loaded and expanded as Automatus loads them for the product: the rule's own tests plus its template's, with the test suite's variables. Without datastream, '# check =' isn't applied, since the rule's check types come from the data stream. packages is the '# packages =' header, which Automatus installs before any scenario runs; installs is the same names after the product's platform_package_overrides. script_installs and undeclared come from parsing install commands in the expanded script, so packages named by shell variables or installed by sourced files aren't seen. Scenarios whose '# platform =' doesn't match are counted, not listed. With datastream, the product's built data stream (build/ssg-<product>-ds.xml) is read as well: rules it doesn't hold go in not_in_datastream, scenarios whose '# check =' the rule's checks don't match are counted in check_mismatch, each rule lists the packages its bash fix installs in fix_installs, and rules changed after the build are listed in changed_since_build. Give exactly one of rule_ids, profile_id or template.",
+        "description": "List the packages a product's test scenarios declare and install. Scenarios are loaded and expanded as Automatus loads them for the product: the rule's own tests plus its template's, with the test suite's variables. Without datastream, '# check =' isn't applied, since the rule's check types come from the data stream. packages is the '# packages =' header, which Automatus installs before any scenario runs; installs is the same names after the product's platform_package_overrides. script_installs and undeclared come from parsing install commands in the expanded script, so packages named by shell variables or installed by sourced files aren't seen. Scenarios whose '# platform =' doesn't match are counted, not listed. A rule's scenarios with the same source and package lists share one entry, with their names. Rules with nothing to show are counted in rules_without_packages, not listed. include_all lists every rule and every scenario that applies. With datastream, the product's built data stream (build/ssg-<product>-ds.xml) is read as well: rules it doesn't hold go in not_in_datastream, scenarios whose '# check =' the rule's checks don't match are counted in check_mismatch, each rule lists the packages its bash fix installs in fix_installs, and rules changed after the build are listed in changed_since_build. Give exactly one of rule_ids, profile_id or template.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -1200,13 +1200,15 @@ async def handle_tool_call(name: str, arguments: dict[str, Any]) -> list[Any]:
                 include_all=arguments.get("include_all", False),
                 datastream=arguments.get("datastream", False),
             )
-            scenarios = [s for rule in scenario_packages.rules for s in rule.scenarios]
+            groups = [group for rule in scenario_packages.rules for group in rule.scenarios]
             summary = (
                 f"Scenario packages for {scenario_packages.product} "
                 f"({scenario_packages.selection}): rules {len(scenario_packages.rules)}, "
-                f"scenarios that declare packages {sum(1 for s in scenarios if s.packages)}, "
-                f"that install packages they don't declare "
-                f"{sum(1 for s in scenarios if s.undeclared)}, "
+                f"without packages {scenario_packages.rules_without_packages}, "
+                "scenarios that declare packages "
+                f"{sum(len(group.names) for group in groups if group.packages)}, "
+                "that install packages they don't declare "
+                f"{sum(len(group.names) for group in groups if group.undeclared)}, "
                 f"packages to install {len(scenario_packages.packages)}"
             )
             if scenario_packages.datastream is not None:

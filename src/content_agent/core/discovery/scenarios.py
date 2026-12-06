@@ -251,10 +251,15 @@ class ScenarioDiscovery:
             )
             # A rule can pick its template with Jinja2, so a template selects the
             # rules that use it for this product
-            if template is None or rule_result.template == template:
+            if template is not None and rule_result.template != template:
+                continue
+            if datastream_rules is not None and _changed_since(rule_dir, built):
+                result.changed_since_build.append(rule_id)
+            shown = rule_result.scenarios or rule_result.fix_installs or rule_result.check_mismatch
+            if include_all or shown:
                 result.rules.append(rule_result)
-                if datastream_rules is not None and _changed_since(rule_dir, built):
-                    result.changed_since_build.append(rule_id)
+            else:
+                result.rules_without_packages += 1
         result.packages = _package_uses(result.rules)
         return result
 
@@ -372,6 +377,8 @@ class ScenarioDiscovery:
             return info
 
         overrides = variables.get("platform_package_overrides")
+        # Scenarios with the same source and package lists, by those lists
+        groups: dict[tuple[Any, ...], list[str]] = {}
         for name, source, path in entries:
             file_variables = {**variables, **rule_variables}
             if source is ScenarioSource.TEMPLATE:
@@ -399,16 +406,24 @@ class ScenarioDiscovery:
             if not include_all and not packages and not in_script:
                 continue
             declared = set(packages) | set(installs)
-            info.scenarios.append(
+            undeclared = [package for package in in_script if package not in declared]
+            key = (source, tuple(packages), tuple(installs), tuple(in_script), tuple(undeclared))
+            groups.setdefault(key, []).append(name)
+
+        info.scenarios = sorted(
+            (
                 ScenarioPackageInfo(
-                    name=name,
+                    names=sorted(names),
                     source=source,
-                    packages=packages,
-                    installs=installs,
-                    script_installs=in_script,
-                    undeclared=[package for package in in_script if package not in declared],
+                    packages=list(packages),
+                    installs=list(installs),
+                    script_installs=list(in_script),
+                    undeclared=list(undeclared),
                 )
-            )
+                for (source, packages, installs, in_script, undeclared), names in groups.items()
+            ),
+            key=lambda group: group.names[0],
+        )
         return info
 
     def _load_rule(self, rule_yml: Path, product: str, variables: dict[str, Any]) -> Any:

@@ -63,11 +63,22 @@ The result SHALL list each name in the `installs` of the returned scenarios once
 - **THEN** the summary lists `cron` once, with both rules
 
 ### Requirement: Output size
-By default, only scenarios with `packages` or `script_installs` SHALL be listed, and each rule SHALL report its number of scenarios. With `include_all` set to true, every scenario that applies SHALL be listed.
+By default, only scenarios with `packages` or `script_installs` SHALL be listed, and `rules` SHALL hold only the rules that have scenarios listed, a non-empty `fix_installs` or a `check_mismatch`. The other selected rules SHALL be counted in `rules_without_packages`. Each listed rule SHALL report its number of scenarios that apply. With `include_all` set to true, every selected rule and every scenario that applies SHALL be listed.
 
 #### Scenario: Rule without packages
-- **WHEN** a selected rule's scenarios declare and install no packages and `include_all` isn't set
-- **THEN** the rule is returned with its scenario count and no scenarios
+- **WHEN** `account_unique_name` is selected for `ubuntu2604`, its scenarios declare and install no packages, and `include_all` isn't set
+- **THEN** it isn't in `rules` and `rules_without_packages` counts it
+
+#### Scenario: Every rule
+- **WHEN** the same rule is selected with `include_all`
+- **THEN** it is in `rules` with every scenario that applies
+
+### Requirement: Grouped scenarios
+A rule's scenarios with the same source and the same `packages`, `installs`, `script_installs` and `undeclared` SHALL be returned as one entry, whose `names` lists their file names, sorted. A rule's entries SHALL be sorted by their first name, and the summary line SHALL count scenarios, not entries.
+
+#### Scenario: Scenarios that declare the same package
+- **WHEN** `file_cron_deny_not_exist` is selected for `ubuntu2604` and both its scenarios declare `crontabs`
+- **THEN** it has one entry, with `names` `["dne.pass.sh", "exists.fail.sh"]`
 
 ### Requirement: Data stream option
 `get_scenario_packages` SHALL take an optional `datastream` boolean, false by default. When it is true, the tool SHALL read the product's data stream from `build/ssg-<product>-ds.xml`, or `build/<product>/ssg-<product>-ds.xml`, in the content repository. When neither exists, the tool SHALL return an error that names the path. The result SHALL give the data stream's path relative to the repository and its modification time, in UTC and in the time zone the server detects, with that zone's UTC offset at the time and its name. The offset SHALL NOT be fixed in the code. When `datastream` is false, the tool SHALL NOT read a data stream and SHALL return the same results as before this option.

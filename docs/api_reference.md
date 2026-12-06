@@ -249,30 +249,30 @@ List the packages a product's test scenarios declare and install. Scenarios are 
 - `rule_ids` (array of strings, optional): Rules to read
 - `profile_id` (string, optional): Read the rules this profile selects for the product
 - `template` (string, optional): Read the rules that use this template for the product. A rule that picks its template with Jinja2 counts when it picks this one.
-- `include_all` (boolean, optional, default: false): List every scenario that applies, not only those that declare or install packages
+- `include_all` (boolean, optional, default: false): List every selected rule and every scenario that applies, not only those with packages to show
 - `datastream` (boolean, optional, default: false): Also read the product's built data stream, `build/ssg-<product>-ds.xml` or `build/<product>/ssg-<product>-ds.xml`. An error if neither exists.
 
 **Returns:** ScenarioPackages object
 
-Each scenario lists:
-- `packages`: the names in its `# packages =` header. Automatus installs them before any scenario runs, and skips the scenario when the test image's repositories lack one.
+A rule's scenarios with the same source and package lists share one entry in its `scenarios`, which names them in `names`. Each entry lists:
+- `packages`: the names in the scenarios' `# packages =` header. Automatus installs them before any scenario runs, and skips a scenario when the test image's repositories lack one.
 - `installs`: those names after the product's `platform_package_overrides`, which is what Automatus installs.
-- `script_installs`: the packages the scenario's `dnf`, `yum`, `apt-get`, `apt` or `zypper` install commands name. They're parsed from the expanded script, so packages named by shell variables or installed by sourced files aren't found.
+- `script_installs`: the packages the scenarios' `dnf`, `yum`, `apt-get`, `apt` or `zypper` install commands name. They're parsed from the expanded script, so packages named by shell variables or installed by sourced files aren't found.
 - `undeclared`: script installs in neither `packages` nor `installs`. Where the test image lacks one, the scenario fails in setup instead of being skipped.
 
-Scenarios whose `# platform =` doesn't match the product are counted in `not_applicable`, not listed. The top-level `packages` lists each package in `installs` once, with the rules that need it. Rule IDs the product has no rule for go in `unknown_rules`, and a rule that fails to load or a scenario that fails to expand goes in `errors`.
+`rules` holds the rules that have scenarios listed, `fix_installs` or a `check_mismatch`. The other selected rules are counted in `rules_without_packages`. With `include_all`, every selected rule and every scenario that applies is listed. Scenarios whose `# platform =` doesn't match the product are counted in `not_applicable`, not listed, and `scenario_count` counts the ones that apply. The top-level `packages` lists each package in `installs` once, with the rules that need it. Rule IDs the product has no rule for go in `unknown_rules`, and a rule that fails to load or a scenario that fails to expand goes in `errors`.
 
 With `datastream`, the tool also reads what Automatus reads from the data stream:
 - Selected rules the data stream doesn't hold go in `not_in_datastream`, and their scenarios aren't read, since Automatus doesn't test them. With `template`, such a rule is loaded only to check which template it uses for the product.
 - A scenario whose `# check =` matches none of the rule's check types in the data stream (`oval` or `sce`) is counted in the rule's `check_mismatch`, not listed, and its packages aren't in the summary.
 - Each rule lists `fix_installs`: the packages its bash fix installs, parsed like `script_installs`. A fail scenario runs the fix, so it fails where such a package is missing, whatever the scenario's header says.
-- `datastream` gives the file's path and modification time. `built` is in UTC. `built_local` is the same time in the time zone the server detects, from `TZ` or the system, with that zone's UTC offset at the time, and `timezone` is the zone's name. A file built at 09:14 UTC on 2026-11-23 reads `2026-11-23T09:14:59Z` and, on a server in New Zealand, `2026-11-23T22:14:59+13:00` in `NZDT`. `changed_since_build` lists returned rules whose directory has a file outside `tests/` modified after it. Changes to templates, macros or profiles don't count.
+- `datastream` gives the file's path and modification time. `built` is in UTC. `built_local` is the same time in the time zone the server detects, from `TZ` or the system, with that zone's UTC offset at the time, and `timezone` is the zone's name. A file built at 09:14 UTC on 2026-11-23 reads `2026-11-23T09:14:59Z` and, on a server in New Zealand, `2026-11-23T22:14:59+13:00` in `NZDT`. `changed_since_build` lists the selected rules in the data stream, in `rules` or not, whose directory has a file outside `tests/` modified after it. Changes to templates, macros or profiles don't count.
 
-**Example** (`rule_ids: ["file_cron_deny_not_exist", "firewall_single_service_active"]` for `ubuntu2604`, one scenario shown per rule):
+**Example** (`rule_ids: ["account_unique_name", "file_cron_deny_not_exist", "firewall_single_service_active"]` for `ubuntu2604`; `account_unique_name`'s scenarios declare and install nothing):
 ```json
 {
   "product": "ubuntu2604",
-  "selection": "2 rule IDs",
+  "selection": "3 rule IDs",
   "rules": [
     {
       "rule_id": "file_cron_deny_not_exist",
@@ -283,7 +283,7 @@ With `datastream`, the tool also reads what Automatus reads from the data stream
       "fix_installs": [],
       "scenarios": [
         {
-          "name": "dne.pass.sh",
+          "names": ["dne.pass.sh", "exists.fail.sh"],
           "source": "rule",
           "packages": ["crontabs"],
           "installs": ["cron"],
@@ -301,7 +301,7 @@ With `datastream`, the tool also reads what Automatus reads from the data stream
       "fix_installs": [],
       "scenarios": [
         {
-          "name": "multiple.fail.sh",
+          "names": ["multiple.fail.sh", "none.fail.sh", "single.pass.sh"],
           "source": "rule",
           "packages": [],
           "installs": [],
@@ -311,6 +311,7 @@ With `datastream`, the tool also reads what Automatus reads from the data stream
       ]
     }
   ],
+  "rules_without_packages": 1,
   "packages": [{"package": "cron", "rules": ["file_cron_deny_not_exist"]}],
   "unknown_rules": [],
   "datastream": null,
@@ -899,7 +900,7 @@ List requirements in a control file that need rule mappings. Returns requirement
     check_mismatch: number;   // with datastream
     fix_installs: string[];   // with datastream
     scenarios: {
-      name: string;
+      names: string[];
       source: "rule" | "template";
       packages: string[];
       installs: string[];
@@ -907,6 +908,7 @@ List requirements in a control file that need rule mappings. Returns requirement
       undeclared: string[];
     }[];
   }[];
+  rules_without_packages: number;
   packages: { package: string; rules: string[] }[];
   unknown_rules: string[];
   datastream: { path: string; built: string; built_local: string; timezone: string } | null;  // with datastream

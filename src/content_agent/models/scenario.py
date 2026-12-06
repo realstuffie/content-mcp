@@ -14,14 +14,20 @@ class ScenarioSource(StrEnum):
 
 
 class ScenarioPackageInfo(BaseModel):
-    """The packages one test scenario declares and installs."""
+    """Test scenarios of one rule that declare and install the same packages."""
 
-    name: str = Field(..., description="Scenario file name, such as package-installed.fail.sh")
+    names: list[str] = Field(
+        ...,
+        description=(
+            "Scenario file names, such as package-installed.fail.sh, sorted. Scenarios of a "
+            "rule with the same source and package lists share one entry."
+        ),
+    )
     source: ScenarioSource = Field(
         ..., description="rule: the rule's tests directory; template: the template's tests"
     )
     packages: list[str] = Field(
-        default_factory=list, description="Names in the scenario's '# packages =' header"
+        default_factory=list, description="Names in the scenarios' '# packages =' header"
     )
     installs: list[str] = Field(
         default_factory=list,
@@ -68,7 +74,10 @@ class RuleScenarioPackages(BaseModel):
     )
     scenarios: list[ScenarioPackageInfo] = Field(
         default_factory=list,
-        description="Scenarios that declare or install packages, or every one with include_all",
+        description=(
+            "Scenarios that declare or install packages, or every one with include_all, "
+            "grouped by identical source and package lists"
+        ),
     )
 
 
@@ -109,7 +118,17 @@ class ScenarioPackages(BaseModel):
 
     product: str = Field(..., description="Product the scenarios were expanded for")
     selection: str = Field(..., description="How the rules were selected")
-    rules: list[RuleScenarioPackages] = Field(default_factory=list, description="Rules by ID")
+    rules: list[RuleScenarioPackages] = Field(
+        default_factory=list,
+        description=(
+            "Rules by ID that have scenarios listed, fix_installs or a check_mismatch, or "
+            "every selected rule with include_all"
+        ),
+    )
+    rules_without_packages: int = Field(
+        0,
+        description="Selected rules left out of rules because they have nothing of these to show",
+    )
     packages: list[PackageUse] = Field(
         default_factory=list, description="Every package in installs, sorted by name"
     )
@@ -129,8 +148,8 @@ class ScenarioPackages(BaseModel):
     changed_since_build: list[str] = Field(
         default_factory=list,
         description=(
-            "With datastream: returned rules with a file outside tests/ modified after "
-            "the data stream"
+            "With datastream: selected rules in the data stream, listed in rules or not, with "
+            "a file outside tests/ modified after the data stream"
         ),
     )
     errors: list[ScenarioError] = Field(default_factory=list, description="Load and expand errors")
