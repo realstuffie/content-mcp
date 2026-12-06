@@ -893,7 +893,7 @@ List requirements in a control file that need rule mappings. Returns requirement
   selection: string;
   rules: {
     rule_id: string;
-    template?: string;
+    template: string | null;
     scenario_count: number;
     not_applicable: number;
     check_mismatch: number;   // with datastream
@@ -909,10 +909,10 @@ List requirements in a control file that need rule mappings. Returns requirement
   }[];
   packages: { package: string; rules: string[] }[];
   unknown_rules: string[];
-  datastream?: { path: string; built: string; built_local: string; timezone: string };  // with datastream
+  datastream: { path: string; built: string; built_local: string; timezone: string } | null;  // with datastream
   not_in_datastream: string[];
   changed_since_build: string[];
-  errors: { rule_id: string; scenario?: string; message: string }[];
+  errors: { rule_id: string; scenario: string | null; message: string }[];
 }
 ```
 
