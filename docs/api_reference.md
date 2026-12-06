@@ -266,7 +266,7 @@ With `datastream`, the tool also reads what Automatus reads from the data stream
 - Selected rules the data stream doesn't hold go in `not_in_datastream` and aren't loaded. Automatus doesn't test them.
 - A scenario whose `# check =` matches none of the rule's check types in the data stream (`oval` or `sce`) is counted in the rule's `check_mismatch`, not listed, and its packages aren't in the summary.
 - Each rule lists `fix_installs`: the packages its bash fix installs, parsed like `script_installs`. A fail scenario runs the fix, so it fails where such a package is missing, whatever the scenario's header says.
-- `datastream` gives the file's path and modification time. `changed_since_build` lists returned rules whose directory has a file outside `tests/` modified after it. Changes to templates, macros or profiles don't count.
+- `datastream` gives the file's path and modification time. `built` is in UTC. `built_local` is the same time in the time zone the server detects, from `TZ` or the system, with that zone's UTC offset at the time, and `timezone` is the zone's name. A file built at 09:14 UTC on 2026-11-23 reads `2026-11-23T09:14:59Z` and, on a server in New Zealand, `2026-11-23T22:14:59+13:00` in `NZDT`. `changed_since_build` lists returned rules whose directory has a file outside `tests/` modified after it. Changes to templates, macros or profiles don't count.
 
 **Example** (`rule_ids: ["file_cron_deny_not_exist", "firewall_single_service_active"]` for `ubuntu2604`, one scenario shown per rule):
 ```json
@@ -909,7 +909,7 @@ List requirements in a control file that need rule mappings. Returns requirement
   }[];
   packages: { package: string; rules: string[] }[];
   unknown_rules: string[];
-  datastream?: { path: string; built: string };  // with datastream
+  datastream?: { path: string; built: string; built_local: string; timezone: string };  // with datastream
   not_in_datastream: string[];
   changed_since_build: string[];
   errors: { rule_id: string; scenario?: string; message: string }[];

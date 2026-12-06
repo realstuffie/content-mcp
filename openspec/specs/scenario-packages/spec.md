@@ -70,7 +70,7 @@ By default, only scenarios with `packages` or `script_installs` SHALL be listed,
 - **THEN** the rule is returned with its scenario count and no scenarios
 
 ### Requirement: Data stream option
-`get_scenario_packages` SHALL take an optional `datastream` boolean, false by default. When it is true, the tool SHALL read the product's data stream from `build/ssg-<product>-ds.xml`, or `build/<product>/ssg-<product>-ds.xml`, in the content repository. When neither exists, the tool SHALL return an error that names the path. The result SHALL give the data stream's path relative to the repository and its modification time. When `datastream` is false, the tool SHALL NOT read a data stream and SHALL return the same results as before this option.
+`get_scenario_packages` SHALL take an optional `datastream` boolean, false by default. When it is true, the tool SHALL read the product's data stream from `build/ssg-<product>-ds.xml`, or `build/<product>/ssg-<product>-ds.xml`, in the content repository. When neither exists, the tool SHALL return an error that names the path. The result SHALL give the data stream's path relative to the repository and its modification time, in UTC and in the time zone the server detects, with that zone's UTC offset at the time and its name. The offset SHALL NOT be fixed in the code. When `datastream` is false, the tool SHALL NOT read a data stream and SHALL return the same results as before this option.
 
 #### Scenario: No built data stream
 - **WHEN** `datastream` is true and the content repository has no data stream for `rhel9`

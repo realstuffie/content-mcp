@@ -26,7 +26,7 @@ environment.
 import copy
 import logging
 import re
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -220,9 +220,15 @@ class ScenarioDiscovery:
             datastream_rules = read_datastream_rules(path)
             built = path.stat().st_mtime
             repo = self.content_repo.path
+            built_utc = datetime.fromtimestamp(built, tz=UTC)
+            # astimezone() with no zone converts to the zone the server detects
+            # (TZ, or the system's), with the offset in force at that time
+            built_local = built_utc.astimezone()
             result.datastream = DatastreamSource(
                 path=str(path.relative_to(repo) if path.is_relative_to(repo) else path),
-                built=datetime.fromtimestamp(built),
+                built=built_utc,
+                built_local=built_local,
+                timezone=built_local.tzname() or "",
             )
 
         for rule_id in sorted(selected):

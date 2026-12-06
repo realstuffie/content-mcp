@@ -1210,9 +1210,11 @@ async def handle_tool_call(name: str, arguments: dict[str, Any]) -> list[Any]:
                 f"packages to install {len(scenario_packages.packages)}"
             )
             if scenario_packages.datastream is not None:
+                source = scenario_packages.datastream
                 summary += (
-                    f"; data stream {scenario_packages.datastream.path}, built "
-                    f"{scenario_packages.datastream.built:%Y-%m-%d %H:%M}: rules not in it "
+                    f"; data stream {source.path}, built {source.built:%Y-%m-%d %H:%M} UTC "
+                    f"({source.built_local:%Y-%m-%d %H:%M} {source.timezone}, "
+                    f"{source.built_local:%z}): rules not in it "
                     f"{len(scenario_packages.not_in_datastream)}, rules changed since "
                     f"{len(scenario_packages.changed_since_build)}"
                 )

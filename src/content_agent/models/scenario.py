@@ -83,7 +83,17 @@ class DatastreamSource(BaseModel):
     """The built data stream a result was read with."""
 
     path: str = Field(..., description="Path relative to the content repository")
-    built: datetime = Field(..., description="The data stream's modification time")
+    built: datetime = Field(..., description="The data stream's modification time, in UTC")
+    built_local: datetime = Field(
+        ...,
+        description=(
+            "The same time in the time zone detected on the server, with that zone's UTC "
+            "offset at the time"
+        ),
+    )
+    timezone: str = Field(
+        ..., description="The detected time zone's name at that time, such as NZDT or UTC"
+    )
 
 
 class ScenarioError(BaseModel):

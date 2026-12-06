@@ -322,6 +322,20 @@ class TestDatastream:
         assert result.datastream is not None
         assert result.datastream.path == str(built)
 
+    def test_build_time_in_utc_and_the_detected_zone(self, real_content_repo, built):
+        from datetime import datetime, timedelta
+
+        os.utime(built, (1764000000, 1764000000))  # 2025-11-24 16:00 UTC
+        result = _packages("ubuntu2604", rule_ids=_SELECTED, datastream=True)
+
+        source = result.datastream
+        assert source is not None
+        local = datetime.fromtimestamp(1764000000).astimezone()
+        assert source.built.timestamp() == source.built_local.timestamp() == 1764000000
+        assert source.built.utcoffset() == timedelta(0)
+        assert source.built_local.utcoffset() == local.utcoffset()
+        assert source.timezone == local.tzname()
+
     def test_fix_installs(self, real_content_repo, built):
         result = _packages("ubuntu2604", rule_ids=_SELECTED, datastream=True)
 
@@ -388,6 +402,7 @@ class TestDatastream:
         summary = result[0]["text"].partition("\n\n")[0]
         assert f"data stream {built}" in summary
         assert "rules not in it 1" in summary
+        assert " UTC (" in summary
 
 
 @requires_content_repo
