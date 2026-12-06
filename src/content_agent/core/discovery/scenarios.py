@@ -288,9 +288,16 @@ class ScenarioDiscovery:
         return variables
 
     def _rule_dirs(self, product: str) -> dict[str, Path]:
-        """Map the ID of each rule the product's directories hold to its directory."""
+        """Map the ID of each rule the product's directories hold to its directory.
+
+        A product that names no rule directory, as in minimal test repositories,
+        gets every directory the build reads rules from, as rule_directories()
+        finds them. One whose directories are all missing has no rules.
+        """
         repo = self.content_repo.path
-        directories = product_rule_directories(repo, product) or rule_directories(repo)
+        directories = product_rule_directories(repo, product)
+        if directories is None:
+            directories = rule_directories(repo)
         rule_dirs: dict[str, Path] = {}
         for directory in directories:
             for rule_yml in sorted(directory.rglob("rule.yml")):

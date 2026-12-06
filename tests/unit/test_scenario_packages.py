@@ -105,3 +105,35 @@ class TestSelectors:
 
         with pytest.raises(ValueError, match="rule_ids, profile_id or template"):
             discovery.get_scenario_packages("rhel9", **selectors)
+
+
+class TestRuleDirectories:
+    @pytest.fixture
+    def repo(self, tmp_path):
+        for product, root in (("ubuntu2604", "../../linux_os/guide"), ("other", "../../other_os")):
+            (tmp_path / "products" / product).mkdir(parents=True)
+            (tmp_path / "products" / product / "product.yml").write_text(
+                f"product: {product}\nbenchmark_root: {root}\n"
+            )
+        for rule in ("linux_os/guide/package_aide_installed", "other_os/package_other_installed"):
+            (tmp_path / rule).mkdir(parents=True)
+            (tmp_path / rule / "rule.yml").write_text("title: t\n")
+        with patch("content_agent.core.discovery.scenarios.get_content_repository") as get_repo:
+            get_repo.return_value.path = tmp_path
+            yield tmp_path
+
+    def test_product_reads_its_own_root(self, repo):
+        assert set(ScenarioDiscovery()._rule_dirs("ubuntu2604")) == {"package_aide_installed"}
+
+    def test_product_whose_root_is_missing_has_no_rules(self, repo):
+        (repo / "products" / "ubuntu2604" / "product.yml").write_text(
+            "product: ubuntu2604\nbenchmark_root: ../../missing\n"
+        )
+
+        assert ScenarioDiscovery()._rule_dirs("ubuntu2604") == {}
+
+    def test_product_without_a_root_reads_the_roots_others_name(self, repo):
+        # rule_directories() lists the roots product.yml files name, here other's
+        (repo / "products" / "ubuntu2604" / "product.yml").write_text("product: ubuntu2604\n")
+
+        assert set(ScenarioDiscovery()._rule_dirs("ubuntu2604")) == {"package_other_installed"}
