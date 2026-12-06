@@ -177,22 +177,27 @@ class TestTool:
 
 
 def _automatus_common(repo_path: Path):
-    """Import Automatus's loader from the content tree, or skip.
+    """Import Automatus's loader from the content tree.
+
+    Skips only when the tree has no tests/ssg_test_suite. Any error importing
+    it fails the test, so a change that breaks the import shows in CI instead
+    of turning these comparisons into skips.
 
     Its modules import each other as tests.ssg_test_suite, and this project's
     tests package has that name, so the content tree's tests directory is added
     to the package's path.
     """
+    if not (repo_path / "tests" / "ssg_test_suite").is_dir():
+        pytest.skip("The content tree has no tests/ssg_test_suite")
+
     import tests
 
     content_tests = str(repo_path / "tests")
     if content_tests not in tests.__path__:
         tests.__path__.append(content_tests)
-    try:
-        from tests.ssg_test_suite import common
-        from tests.ssg_test_suite.rule import Scenario
-    except Exception as e:
-        pytest.skip(f"Automatus's loader can't be imported: {e}")
+    from tests.ssg_test_suite import common
+    from tests.ssg_test_suite.rule import Scenario
+
     return common, Scenario
 
 
