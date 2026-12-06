@@ -4,12 +4,14 @@ This module provides access to rendered content from the build/<product> directo
 These files contain the final content after Jinja template processing and variable expansion.
 """
 
+import glob
 import logging
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from content_agent.core.discovery.content_state import ContentState, take_content_state
 from content_agent.core.integration import get_content_repository
 from content_agent.models import DatastreamInfo, RenderedRule, RenderSearchResult
 
@@ -431,8 +433,8 @@ class DatastreamRule:
     bash_fix: str | None
 
 
-# Data streams already read, by path: (modification time, size, rules)
-_datastream_cache: dict[Path, tuple[int, int, dict[str, DatastreamRule]]] = {}
+# Data streams already read, by path: the file's state when it was read, and its rules
+_datastream_cache: dict[Path, tuple[ContentState, dict[str, DatastreamRule]]] = {}
 
 
 def find_datastream(repo_path: Path, product: str) -> Path | None:
@@ -449,13 +451,16 @@ def read_datastream_rules(path: Path) -> dict[str, DatastreamRule]:
 
     Check types are oval and sce, as Automatus maps them; other check systems,
     such as OCIL, are left out. The bash fix's text includes the text around its
-    xccdf:sub elements. The result is kept until the file's modification time or
-    size changes.
+    xccdf:sub elements. The result is kept until ContentState sees the file
+    change: its modification time, change time or size, or, for a file changed
+    in the last few seconds, its contents. A copy that keeps the old
+    modification time and size still gets a new change time.
     """
-    stat = path.stat()
     cached = _datastream_cache.get(path)
-    if cached is not None and cached[:2] == (stat.st_mtime_ns, stat.st_size):
-        return cached[2]
+    if cached is not None and cached[0].is_current():
+        return cached[1]
+    # Taken before reading, so a change during the read is seen on the next call
+    state = take_content_state(path.parent, [glob.escape(path.name)])
 
     rules: dict[str, DatastreamRule] = {}
     for _, element in ET.iterparse(path, events=("end",)):
@@ -475,5 +480,5 @@ def read_datastream_rules(path: Path) -> dict[str, DatastreamRule]:
         rules[rule_id] = DatastreamRule(checks=frozenset(checks), bash_fix=bash_fix)
         element.clear()
 
-    _datastream_cache[path] = (stat.st_mtime_ns, stat.st_size, rules)
+    _datastream_cache[path] = (state, rules)
     return rules

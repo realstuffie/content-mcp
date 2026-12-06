@@ -76,6 +76,22 @@ class TestReadDatastreamRules:
     def test_result_is_kept_while_the_file_is_unchanged(self, datastream):
         assert read_datastream_rules(datastream) is read_datastream_rules(datastream)
 
+    def test_copy_with_the_old_modification_time_and_size_is_read_again(self, datastream):
+        first = read_datastream_rules(datastream)
+        old = datastream.stat()
+
+        # Same length, different rule, old mtime put back, as cp -p would
+        datastream.write_text(DATASTREAM.replace("set_nftables_table", "set_nftables_other"))
+        os.utime(datastream, ns=(old.st_atime_ns, old.st_mtime_ns))
+        assert (datastream.stat().st_size, datastream.stat().st_mtime_ns) == (
+            old.st_size,
+            old.st_mtime_ns,
+        )
+        second = read_datastream_rules(datastream)
+
+        assert second is not first
+        assert "set_nftables_other" in second
+
     def test_rewritten_file_is_read_again(self, datastream):
         first = read_datastream_rules(datastream)
 
