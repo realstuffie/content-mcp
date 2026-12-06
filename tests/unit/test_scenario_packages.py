@@ -1,5 +1,6 @@
 """Tests for reading the packages test scenarios declare and install."""
 
+import types
 from unittest.mock import patch
 
 import pytest
@@ -10,6 +11,7 @@ from content_agent.core.discovery.scenarios import (
     map_packages,
     script_installs,
 )
+from content_agent.models import ScenarioSource
 
 
 class TestHeaderValues:
@@ -137,3 +139,57 @@ class TestRuleDirectories:
         (repo / "products" / "ubuntu2604" / "product.yml").write_text("product: ubuntu2604\n")
 
         assert set(ScenarioDiscovery()._rule_dirs("ubuntu2604")) == {"package_other_installed"}
+
+
+class TestScenarioFiles:
+    """Which of a rule's and its template's test files load, by name."""
+
+    @pytest.fixture
+    def discovery(self, tmp_path, monkeypatch):
+        template_tests = tmp_path / "template_tests"
+        (template_tests / "sub").mkdir(parents=True)
+        for relative in ("sub/x.pass.sh", "y.fail.sh", "sub/z.pass.sh", "z.pass.sh"):
+            (template_tests / relative).write_text("#!/bin/bash\n")
+        tests_dir = tmp_path / "rule" / "tests"
+        tests_dir.mkdir(parents=True)
+        (tests_dir / "x.pass.sh").write_text("#!/bin/bash\n")
+        (tests_dir / "test_config.yml").write_text("{}\n")
+
+        with patch("content_agent.core.discovery.scenarios.get_content_repository"):
+            discovery = ScenarioDiscovery()
+        files = {
+            str(path.relative_to(template_tests)): path
+            for path in sorted(template_tests.rglob("*.sh"))
+        }
+        monkeypatch.setattr(discovery, "_template_files", lambda rule, tests, variables: files)
+        rule = types.SimpleNamespace(template={"name": "fake", "vars": {"pkgname": "x"}})
+        return discovery, rule, tests_dir, template_tests
+
+    def test_rules_file_replaces_a_nested_template_file_of_the_same_name(self, discovery):
+        discovery, rule, tests_dir, template_tests = discovery
+
+        files = discovery._scenario_files(rule, tests_dir, {})
+
+        assert ("x.pass.sh", ScenarioSource.RULE, tests_dir / "x.pass.sh") in files
+        assert [name for name, _, _ in files].count("x.pass.sh") == 1
+
+    def test_each_name_once(self, discovery):
+        discovery, rule, tests_dir, template_tests = discovery
+
+        files = discovery._scenario_files(rule, tests_dir, {})
+
+        # z.pass.sh sorts after sub/z.pass.sh, so it's the one kept
+        assert files == [
+            ("x.pass.sh", ScenarioSource.RULE, tests_dir / "x.pass.sh"),
+            ("y.fail.sh", ScenarioSource.TEMPLATE, template_tests / "y.fail.sh"),
+            ("z.pass.sh", ScenarioSource.TEMPLATE, template_tests / "z.pass.sh"),
+        ]
+
+    def test_template_without_vars_loads_no_template_files(self, discovery):
+        # As in Automatus's fetch_templated_tests_paths()
+        discovery, rule, tests_dir, template_tests = discovery
+        rule.template["vars"] = {}
+
+        assert discovery._scenario_files(rule, tests_dir, {}) == [
+            ("x.pass.sh", ScenarioSource.RULE, tests_dir / "x.pass.sh")
+        ]

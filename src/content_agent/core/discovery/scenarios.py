@@ -424,7 +424,15 @@ class ScenarioDiscovery:
     def _scenario_files(
         self, rule: Any, tests_dir: Path, variables: dict[str, Any]
     ) -> list[tuple[str, ScenarioSource, Path]]:
-        """Return the rule's scenario files: (name, source, path), sorted by name."""
+        """Return the rule's scenario files: (name, source, path), sorted by name.
+
+        Like Automatus, template files are keyed by their path in the template's
+        tests directory and the rule's own files by name. A template file is
+        dropped when the rule has a file at that path, and then every file is
+        keyed by name, template files first, so a rule's file replaces a
+        template file of the same name in any subdirectory. Of two template
+        files with the same name, the later in path order is kept.
+        """
         own = {}
         if tests_dir.is_dir():
             own = {
@@ -432,15 +440,18 @@ class ScenarioDiscovery:
                 for path in tests_dir.iterdir()
                 if path.is_file() and not path.name.endswith(".swp")
             }
-        entries = [(name, ScenarioSource.RULE, path) for name, path in own.items()]
+        by_name: dict[str, tuple[ScenarioSource, Path]] = {}
         if rule.template and rule.template.get("vars"):
             for relative, path in self._template_files(rule, tests_dir, variables).items():
                 if relative not in own:
-                    entries.append((path.name, ScenarioSource.TEMPLATE, path))
-        return sorted(
-            (entry for entry in entries if _SCENARIO_NAME.match(entry[0])),
-            key=lambda entry: (entry[0], entry[1].value),
-        )
+                    by_name[path.name] = (ScenarioSource.TEMPLATE, path)
+        for name, path in own.items():
+            by_name[name] = (ScenarioSource.RULE, path)
+        return [
+            (name, source, path)
+            for name, (source, path) in sorted(by_name.items())
+            if _SCENARIO_NAME.match(name)
+        ]
 
     def _template_files(
         self, rule: Any, tests_dir: Path, variables: dict[str, Any]
