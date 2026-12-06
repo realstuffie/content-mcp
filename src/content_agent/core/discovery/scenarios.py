@@ -236,7 +236,7 @@ class ScenarioDiscovery:
             if datastream_rules is not None and rule_id not in datastream_rules:
                 if (
                     template is None
-                    or self._rule_template(rule_dir, product, variables) == template
+                    or self._rule_template(rule_dir, product, variables, result.errors) == template
                 ):
                     result.not_in_datastream.append(rule_id)
                 continue
@@ -258,12 +258,21 @@ class ScenarioDiscovery:
         result.packages = _package_uses(result.rules)
         return result
 
-    def _rule_template(self, rule_dir: Path, product: str, variables: dict[str, Any]) -> Any:
-        """Return the name of the template a rule uses for the product, or None."""
+    def _rule_template(
+        self,
+        rule_dir: Path,
+        product: str,
+        variables: dict[str, Any],
+        errors: list[ScenarioError],
+    ) -> Any:
+        """Return the name of the template a rule uses for the product, or None.
+
+        A rule that fails to load goes in `errors`, as in _rule_scenarios().
+        """
         try:
             rule = self._load_rule(rule_dir / "rule.yml", product, variables)
         except Exception as e:
-            logger.debug(f"Could not load {rule_dir.name} for {product}: {e}")
+            errors.append(ScenarioError(rule_id=rule_dir.name, message=str(e)))
             return None
         return rule.template.get("name") if rule.template else None
 

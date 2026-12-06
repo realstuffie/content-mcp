@@ -405,6 +405,73 @@ class TestDatastream:
         assert " UTC (" in summary
 
 
+def _fail_to_load(monkeypatch, rule_id: str) -> None:
+    """Make loading one rule raise, as a broken rule.yml would."""
+    from content_agent.core.discovery.scenarios import ScenarioDiscovery
+
+    load = ScenarioDiscovery._load_rule
+
+    def failing(self, rule_yml, product, variables):
+        if rule_yml.parent.name == rule_id:
+            raise ValueError(f"cannot load {rule_id}")
+        return load(self, rule_yml, product, variables)
+
+    monkeypatch.setattr(ScenarioDiscovery, "_load_rule", failing)
+
+
+@requires_content_repo
+class TestErrors:
+    def test_rule_that_fails_to_load(self, real_content_repo, monkeypatch):
+        _fail_to_load(monkeypatch, "package_sudo_installed")
+
+        result = _packages(
+            "ubuntu2604", rule_ids=["package_sudo_installed", "package_aide_installed"]
+        )
+
+        assert [rule.rule_id for rule in result.rules if rule.scenarios] == [
+            "package_aide_installed"
+        ]
+        assert [(e.rule_id, e.scenario, e.message) for e in result.errors] == [
+            ("package_sudo_installed", None, "cannot load package_sudo_installed")
+        ]
+
+    @pytest.mark.parametrize("datastream", [False, True])
+    def test_template_candidate_that_fails_to_load(
+        self, real_content_repo, monkeypatch, built, datastream
+    ):
+        # With the hand-written data stream, package_sudo_installed is a candidate
+        # the data stream lacks, so with datastream it's only loaded to check its
+        # template
+        _fail_to_load(monkeypatch, "package_sudo_installed")
+
+        result = _packages("ubuntu2604", template="package_installed", datastream=datastream)
+
+        assert "package_sudo_installed" in {e.rule_id for e in result.errors}
+        assert "package_sudo_installed" not in {rule.rule_id for rule in result.rules}
+        assert "package_sudo_installed" not in result.not_in_datastream
+
+    def test_scenario_that_fails_to_expand(self, real_content_repo, monkeypatch):
+        from content_agent.core.discovery import scenarios
+
+        expand = scenarios.expand_file
+
+        def failing(jinja, path, substitutions, file_variables=None):
+            if Path(path).name == "package-installed.pass.sh":
+                raise ValueError("cannot expand")
+            return expand(jinja, path, substitutions, file_variables)
+
+        monkeypatch.setattr(scenarios, "expand_file", failing)
+
+        result = _packages("ubuntu2604", rule_ids=["package_aide_installed"])
+
+        assert [(e.rule_id, e.scenario) for e in result.errors] == [
+            ("package_aide_installed", "package-installed.pass.sh")
+        ]
+        rule = _rule(result, "package_aide_installed")
+        assert "package-installed.pass.sh" not in {s.name for s in rule.scenarios}
+        assert rule.scenarios
+
+
 @requires_content_repo
 def test_datastream_reader_matches_automatus(real_content_repo):
     from content_agent.core.discovery.build_artifacts import read_datastream_rules
