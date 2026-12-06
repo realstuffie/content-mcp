@@ -242,7 +242,7 @@ Get detailed information about a profile.
 
 #### get_scenario_packages
 
-List the packages a product's test scenarios declare and install. Scenarios are loaded the way Automatus loads them for the product: the rule's own tests plus its template's, expanded with the test suite's variables. Give exactly one of `rule_ids`, `profile_id` or `template`.
+List the packages a product's test scenarios declare and install. Scenarios are loaded the way Automatus loads them for the product: the rule's own tests plus its template's, expanded with the test suite's variables. Without `datastream`, a scenario's `# check =` header isn't applied, since the rule's check types come from the data stream. Give exactly one of `rule_ids`, `profile_id` or `template`.
 
 **Parameters:**
 - `product` (string, required): Product ID (e.g., "ubuntu2604", "rhel9")
@@ -263,7 +263,7 @@ Each scenario lists:
 Scenarios whose `# platform =` doesn't match the product are counted in `not_applicable`, not listed. The top-level `packages` lists each package in `installs` once, with the rules that need it. Rule IDs the product has no rule for go in `unknown_rules`, and a rule that fails to load or a scenario that fails to expand goes in `errors`.
 
 With `datastream`, the tool also reads what Automatus reads from the data stream:
-- Selected rules the data stream doesn't hold go in `not_in_datastream` and aren't loaded. Automatus doesn't test them.
+- Selected rules the data stream doesn't hold go in `not_in_datastream`, and their scenarios aren't read, since Automatus doesn't test them. With `template`, such a rule is loaded only to check which template it uses for the product.
 - A scenario whose `# check =` matches none of the rule's check types in the data stream (`oval` or `sce`) is counted in the rule's `check_mismatch`, not listed, and its packages aren't in the summary.
 - Each rule lists `fix_installs`: the packages its bash fix installs, parsed like `script_installs`. A fail scenario runs the fix, so it fails where such a package is missing, whatever the scenario's header says.
 - `datastream` gives the file's path and modification time. `built` is in UTC. `built_local` is the same time in the time zone the server detects, from `TZ` or the system, with that zone's UTC offset at the time, and `timezone` is the zone's name. A file built at 09:14 UTC on 2026-11-23 reads `2026-11-23T09:14:59Z` and, on a server in New Zealand, `2026-11-23T22:14:59+13:00` in `NZDT`. `changed_since_build` lists returned rules whose directory has a file outside `tests/` modified after it. Changes to templates, macros or profiles don't count.

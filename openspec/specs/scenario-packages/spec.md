@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Scenarios loaded as Automatus loads them
-`get_scenario_packages` SHALL return, for each selected rule, the test scenarios Automatus loads for the product. These are the rule's own `.sh` scenarios, plus the template's scenarios that the rule's `tests/test_config.yml` allows and that the rule has no file of the same name for. Scenarios SHALL be expanded with the product's variables, `cmake_build_type` set to `Debug`, `SSG_TEST_SUITE_ENV` set to true, and the rule's ID, title and product. Template scenarios SHALL also get the template's variables after its `template.py`. Each scenario SHALL say whether it came from the rule or the template.
+`get_scenario_packages` SHALL return, for each selected rule, the test scenarios Automatus loads for the product. These are the rule's own `.sh` scenarios, plus the template's scenarios that the rule's `tests/test_config.yml` allows and that the rule has no file of the same name for. Scenarios SHALL be expanded with the product's variables, `cmake_build_type` set to `Debug`, `SSG_TEST_SUITE_ENV` set to true, and the rule's ID, title and product. Template scenarios SHALL also get the template's variables after its `template.py`. Each scenario SHALL say whether it came from the rule or the template. Without `datastream`, the `# check =` header SHALL NOT be applied, since the rule's check types come from the data stream (see Check types).
 
 #### Scenario: Template scenarios a rule denies
 - **WHEN** `package_openssh-server_installed` is selected and its `test_config.yml` denies `package-removed.fail.sh` and `package-installed-removed.fail.sh`
@@ -77,7 +77,7 @@ By default, only scenarios with `packages` or `script_installs` SHALL be listed,
 - **THEN** the tool returns an error that names `build/ssg-rhel9-ds.xml`
 
 ### Requirement: Rules outside the data stream
-With `datastream` true, selected rules that the data stream doesn't contain SHALL be listed in `not_in_datastream`, sorted, and SHALL NOT be loaded or listed in `rules`.
+With `datastream` true, selected rules that the data stream doesn't contain SHALL be listed in `not_in_datastream`, sorted. Their scenarios SHALL NOT be read, and they SHALL NOT be listed in `rules`. With `template`, such a rule MAY be loaded only to tell whether it uses the template for the product.
 
 #### Scenario: Rule no profile selects
 - **WHEN** `package_rsh-server_removed` is selected for `ubuntu2604` with `datastream` true, and the 26.04 data stream doesn't contain it

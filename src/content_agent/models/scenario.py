@@ -121,7 +121,10 @@ class ScenarioPackages(BaseModel):
     )
     not_in_datastream: list[str] = Field(
         default_factory=list,
-        description="With datastream: selected rules the data stream doesn't hold, not loaded",
+        description=(
+            "With datastream: selected rules the data stream doesn't hold; their scenarios "
+            "aren't read"
+        ),
     )
     changed_since_build: list[str] = Field(
         default_factory=list,
