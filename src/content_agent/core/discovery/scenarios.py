@@ -26,15 +26,22 @@ environment.
 import copy
 import logging
 import re
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from content_agent.core.discovery.build_artifacts import (
+    DatastreamRule,
+    find_datastream,
+    read_datastream_rules,
+)
 from content_agent.core.discovery.jinja_expansion import environment_for, expand_file, expand_yaml
 from content_agent.core.discovery.rule_paths import product_rule_directories, rule_directories
 from content_agent.core.integration import get_content_repository
 from content_agent.core.integration.product_variables import load_product_variables
 from content_agent.core.integration.ssg_modules import get_ssg_modules
 from content_agent.models import (
+    DatastreamSource,
     PackageUse,
     RuleScenarioPackages,
     ScenarioError,
@@ -147,6 +154,24 @@ def _command_installs(words: list[str]) -> list[str]:
     return packages
 
 
+def check_matches(scenario_checks: list[str], rule_checks: frozenset[str]) -> bool:
+    """Return whether Automatus runs a scenario with these `# check =` values for a rule.
+
+    A scenario runs when its values include `any` or one of the rule's check types.
+    """
+    return "any" in scenario_checks or any(check in rule_checks for check in scenario_checks)
+
+
+def _changed_since(rule_dir: Path, built: float) -> bool:
+    """Return whether a file in the rule's directory, outside tests/, is newer than `built`."""
+    for path in rule_dir.rglob("*"):
+        if path.relative_to(rule_dir).parts[0] == "tests" or not path.is_file():
+            continue
+        if path.stat().st_mtime > built:
+            return True
+    return False
+
+
 class ScenarioDiscovery:
     """Load rules' test scenarios for a product the way Automatus does."""
 
@@ -160,12 +185,19 @@ class ScenarioDiscovery:
         profile_id: str | None = None,
         template: str | None = None,
         include_all: bool = False,
+        datastream: bool = False,
     ) -> ScenarioPackages:
         """Return the packages the selected rules' scenarios declare and install.
 
+        With `datastream`, rules come from the product's built data stream as well:
+        rules it doesn't hold aren't loaded, scenarios whose `# check =` the rule's
+        checks don't match are left out, and each rule lists what its bash fix
+        installs.
+
         Raises:
-            ValueError: Without exactly one of rule_ids, profile_id or template, or
-                for an unknown product, profile or template
+            ValueError: Without exactly one of rule_ids, profile_id or template, for
+                an unknown product, profile or template, or for a data stream that
+                isn't built
         """
         if sum(selector is not None for selector in (rule_ids, profile_id, template)) != 1:
             raise ValueError("Give exactly one of rule_ids, profile_id or template")
@@ -176,16 +208,58 @@ class ScenarioDiscovery:
             product, rule_dirs, rule_ids, profile_id, template
         )
         result = ScenarioPackages(product=product, selection=selection, unknown_rules=unknown)
+
+        datastream_rules: dict[str, DatastreamRule] | None = None
+        built = 0.0
+        if datastream:
+            path = find_datastream(self.content_repo.path, product)
+            if path is None:
+                raise ValueError(
+                    f"No data stream built for {product}: build/ssg-{product}-ds.xml not found"
+                )
+            datastream_rules = read_datastream_rules(path)
+            built = path.stat().st_mtime
+            repo = self.content_repo.path
+            result.datastream = DatastreamSource(
+                path=str(path.relative_to(repo) if path.is_relative_to(repo) else path),
+                built=datetime.fromtimestamp(built),
+            )
+
         for rule_id in sorted(selected):
+            rule_dir = rule_dirs[rule_id]
+            if datastream_rules is not None and rule_id not in datastream_rules:
+                if (
+                    template is None
+                    or self._rule_template(rule_dir, product, variables) == template
+                ):
+                    result.not_in_datastream.append(rule_id)
+                continue
             rule_result = self._rule_scenarios(
-                rule_id, rule_dirs[rule_id], product, variables, include_all, result.errors
+                rule_id,
+                rule_dir,
+                product,
+                variables,
+                include_all,
+                result.errors,
+                datastream_rules.get(rule_id) if datastream_rules is not None else None,
             )
             # A rule can pick its template with Jinja2, so a template selects the
             # rules that use it for this product
             if template is None or rule_result.template == template:
                 result.rules.append(rule_result)
+                if datastream_rules is not None and _changed_since(rule_dir, built):
+                    result.changed_since_build.append(rule_id)
         result.packages = _package_uses(result.rules)
         return result
+
+    def _rule_template(self, rule_dir: Path, product: str, variables: dict[str, Any]) -> Any:
+        """Return the name of the template a rule uses for the product, or None."""
+        try:
+            rule = self._load_rule(rule_dir / "rule.yml", product, variables)
+        except Exception as e:
+            logger.debug(f"Could not load {rule_dir.name} for {product}: {e}")
+            return None
+        return rule.template.get("name") if rule.template else None
 
     def _test_variables(self, product: str) -> dict[str, Any]:
         """Return the variables Automatus expands a product's scenarios with."""
@@ -252,12 +326,15 @@ class ScenarioDiscovery:
         variables: dict[str, Any],
         include_all: bool,
         errors: list[ScenarioError],
+        datastream_rule: DatastreamRule | None = None,
     ) -> RuleScenarioPackages:
         get_ssg_modules()
         import ssg.jinja
         import ssg.utils
 
         info = RuleScenarioPackages(rule_id=rule_id)
+        if datastream_rule is not None:
+            info.fix_installs = script_installs(datastream_rule.bash_fix or "")
         try:
             rule = self._load_rule(rule_dir / "rule.yml", product, variables)
             info.template = rule.template.get("name") if rule.template else None
@@ -283,6 +360,11 @@ class ScenarioDiscovery:
                 errors.append(ScenarioError(rule_id=rule_id, scenario=name, message=str(e)))
                 continue
 
+            # Automatus checks the check type before the platform
+            checks = header_values(text, "check") or ["any"]
+            if datastream_rule is not None and not check_matches(checks, datastream_rule.checks):
+                info.check_mismatch += 1
+                continue
             platform = ",".join(header_values(text, "platform") or [DEFAULT_PLATFORM])
             if not ssg.utils.is_applicable_for_product(platform, product):
                 info.not_applicable += 1
@@ -389,6 +471,7 @@ def get_scenario_packages(
     profile_id: str | None = None,
     template: str | None = None,
     include_all: bool = False,
+    datastream: bool = False,
 ) -> ScenarioPackages:
     """Return the packages the selected rules' test scenarios declare and install.
 
@@ -398,6 +481,7 @@ def get_scenario_packages(
         profile_id: Read the rules this profile selects for the product
         template: Read every rule that uses this template
         include_all: List every scenario that applies, not only those with packages
+        datastream: Also read the product's built data stream
 
     Exactly one of rule_ids, profile_id and template must be given.
     """
@@ -407,4 +491,5 @@ def get_scenario_packages(
         profile_id=profile_id,
         template=template,
         include_all=include_all,
+        datastream=datastream,
     )

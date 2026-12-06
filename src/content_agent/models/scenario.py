@@ -1,5 +1,6 @@
 """Models for the packages test scenarios declare and install."""
 
+from datetime import datetime
 from enum import StrEnum
 
 from pydantic import BaseModel, Field
@@ -51,6 +52,20 @@ class RuleScenarioPackages(BaseModel):
     not_applicable: int = Field(
         0, description="Scenarios left out because their '# platform =' doesn't match"
     )
+    check_mismatch: int = Field(
+        0,
+        description=(
+            "With datastream: scenarios left out because their '# check =' matches none "
+            "of the rule's check types in the data stream"
+        ),
+    )
+    fix_installs: list[str] = Field(
+        default_factory=list,
+        description=(
+            "With datastream: packages the rule's bash fix in the data stream installs, "
+            "parsed from its install commands"
+        ),
+    )
     scenarios: list[ScenarioPackageInfo] = Field(
         default_factory=list,
         description="Scenarios that declare or install packages, or every one with include_all",
@@ -62,6 +77,13 @@ class PackageUse(BaseModel):
 
     package: str = Field(..., description="Package name, after platform_package_overrides")
     rules: list[str] = Field(default_factory=list, description="Rules whose scenarios need it")
+
+
+class DatastreamSource(BaseModel):
+    """The built data stream a result was read with."""
+
+    path: str = Field(..., description="Path relative to the content repository")
+    built: datetime = Field(..., description="The data stream's modification time")
 
 
 class ScenarioError(BaseModel):
@@ -83,5 +105,19 @@ class ScenarioPackages(BaseModel):
     )
     unknown_rules: list[str] = Field(
         default_factory=list, description="Requested rule IDs the product has no rule for"
+    )
+    datastream: DatastreamSource | None = Field(
+        None, description="The data stream read with datastream, or None"
+    )
+    not_in_datastream: list[str] = Field(
+        default_factory=list,
+        description="With datastream: selected rules the data stream doesn't hold, not loaded",
+    )
+    changed_since_build: list[str] = Field(
+        default_factory=list,
+        description=(
+            "With datastream: returned rules with a file outside tests/ modified after "
+            "the data stream"
+        ),
     )
     errors: list[ScenarioError] = Field(default_factory=list, description="Load and expand errors")

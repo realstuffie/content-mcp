@@ -6,6 +6,7 @@ These files contain the final content after Jinja template processing and variab
 
 import logging
 import xml.etree.ElementTree as ET
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
@@ -407,3 +408,72 @@ def search_rendered_content(
     """
     discovery = BuildArtifactsDiscovery()
     return discovery.search_rendered_content(query, product, limit)
+
+
+# Built data streams, for get_scenario_packages: where the build puts them, and the
+# parts Automatus reads. The check and fix system URIs are ssg.constants'
+# oval_namespace, SCE_SYSTEM and bash_system.
+DATASTREAM_PATHS = ("ssg-{product}-ds.xml", "{product}/ssg-{product}-ds.xml")
+_XCCDF = "{http://checklists.nist.gov/xccdf/1.2}"
+_RULE_PREFIX = "xccdf_org.ssgproject.content_rule_"
+_CHECK_TYPES = {
+    "http://oval.mitre.org/XMLSchema/oval-definitions-5": "oval",
+    "http://open-scap.org/page/SCE": "sce",
+}
+_BASH_FIX_SYSTEM = "urn:xccdf:fix:script:sh"
+
+
+@dataclass(frozen=True)
+class DatastreamRule:
+    """What Automatus reads about a rule from a data stream."""
+
+    checks: frozenset[str]
+    bash_fix: str | None
+
+
+# Data streams already read, by path: (modification time, size, rules)
+_datastream_cache: dict[Path, tuple[int, int, dict[str, DatastreamRule]]] = {}
+
+
+def find_datastream(repo_path: Path, product: str) -> Path | None:
+    """Return the product's data stream in the repository's build directory, or None."""
+    for pattern in DATASTREAM_PATHS:
+        path = repo_path / "build" / pattern.format(product=product)
+        if path.is_file():
+            return path
+    return None
+
+
+def read_datastream_rules(path: Path) -> dict[str, DatastreamRule]:
+    """Return a data stream's rules by ID, with their check types and bash fix.
+
+    Check types are oval and sce, as Automatus maps them; other check systems,
+    such as OCIL, are left out. The bash fix's text includes the text around its
+    xccdf:sub elements. The result is kept until the file's modification time or
+    size changes.
+    """
+    stat = path.stat()
+    cached = _datastream_cache.get(path)
+    if cached is not None and cached[:2] == (stat.st_mtime_ns, stat.st_size):
+        return cached[2]
+
+    rules: dict[str, DatastreamRule] = {}
+    for _, element in ET.iterparse(path, events=("end",)):
+        if element.tag != f"{_XCCDF}Rule":
+            continue
+        checks = set()
+        for check in element.findall(f"{_XCCDF}check"):
+            check_type = _CHECK_TYPES.get(check.get("system") or "")
+            if check_type is not None:
+                checks.add(check_type)
+        bash_fix = None
+        for fix in element.findall(f"{_XCCDF}fix"):
+            if fix.get("system") == _BASH_FIX_SYSTEM:
+                bash_fix = "".join(fix.itertext())
+                break
+        rule_id = (element.get("id") or "").removeprefix(_RULE_PREFIX)
+        rules[rule_id] = DatastreamRule(checks=frozenset(checks), bash_fix=bash_fix)
+        element.clear()
+
+    _datastream_cache[path] = (stat.st_mtime_ns, stat.st_size, rules)
+    return rules

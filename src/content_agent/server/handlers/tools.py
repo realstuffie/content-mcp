@@ -471,7 +471,7 @@ TOOLS = [
     },
     {
         "name": "get_scenario_packages",
-        "description": "List the packages a product's test scenarios declare and install. Scenarios are loaded and expanded as Automatus loads them for the product: the rule's own tests plus its template's, with the test suite's variables. packages is the '# packages =' header, which Automatus installs before any scenario runs; installs is the same names after the product's platform_package_overrides. script_installs and undeclared come from parsing install commands in the expanded script, so packages named by shell variables or installed by sourced files aren't seen. Scenarios whose '# platform =' doesn't match are counted, not listed. Give exactly one of rule_ids, profile_id or template.",
+        "description": "List the packages a product's test scenarios declare and install. Scenarios are loaded and expanded as Automatus loads them for the product: the rule's own tests plus its template's, with the test suite's variables. packages is the '# packages =' header, which Automatus installs before any scenario runs; installs is the same names after the product's platform_package_overrides. script_installs and undeclared come from parsing install commands in the expanded script, so packages named by shell variables or installed by sourced files aren't seen. Scenarios whose '# platform =' doesn't match are counted, not listed. With datastream, the product's built data stream (build/ssg-<product>-ds.xml) is read as well: rules it doesn't hold go in not_in_datastream, scenarios whose '# check =' the rule's checks don't match are counted in check_mismatch, each rule lists the packages its bash fix installs in fix_installs, and rules changed after the build are listed in changed_since_build. Give exactly one of rule_ids, profile_id or template.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -495,6 +495,11 @@ TOOLS = [
                 "include_all": {
                     "type": "boolean",
                     "description": "List every scenario that applies, not only those that declare or install packages (default: false)",
+                    "default": False,
+                },
+                "datastream": {
+                    "type": "boolean",
+                    "description": "Also read the product's built data stream, build/ssg-<product>-ds.xml; an error if it isn't built (default: false)",
                     "default": False,
                 },
             },
@@ -1193,6 +1198,7 @@ async def handle_tool_call(name: str, arguments: dict[str, Any]) -> list[Any]:
                 profile_id=arguments.get("profile_id"),
                 template=arguments.get("template"),
                 include_all=arguments.get("include_all", False),
+                datastream=arguments.get("datastream", False),
             )
             scenarios = [s for rule in scenario_packages.rules for s in rule.scenarios]
             summary = (
@@ -1201,8 +1207,16 @@ async def handle_tool_call(name: str, arguments: dict[str, Any]) -> list[Any]:
                 f"scenarios that declare packages {sum(1 for s in scenarios if s.packages)}, "
                 f"that install packages they don't declare "
                 f"{sum(1 for s in scenarios if s.undeclared)}, "
-                f"packages to install {len(scenario_packages.packages)}\n\n"
+                f"packages to install {len(scenario_packages.packages)}"
             )
+            if scenario_packages.datastream is not None:
+                summary += (
+                    f"; data stream {scenario_packages.datastream.path}, built "
+                    f"{scenario_packages.datastream.built:%Y-%m-%d %H:%M}: rules not in it "
+                    f"{len(scenario_packages.not_in_datastream)}, rules changed since "
+                    f"{len(scenario_packages.changed_since_build)}"
+                )
+            summary += "\n\n"
             return [
                 {
                     "type": "text",

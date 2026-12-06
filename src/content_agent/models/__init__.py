@@ -49,6 +49,7 @@ from content_agent.models.rule import (
     ValidationResult,
 )
 from content_agent.models.scenario import (
+    DatastreamSource,
     PackageUse,
     RuleScenarioPackages,
     ScenarioError,
@@ -114,6 +115,7 @@ __all__ = [
     "ValidationError",
     "ValidationResult",
     # Scenario models
+    "DatastreamSource",
     "PackageUse",
     "RuleScenarioPackages",
     "ScenarioError",

@@ -1,7 +1,9 @@
 """Integration tests for the packages test scenarios declare and install."""
 
 import json
+import os
 import types
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
@@ -258,3 +260,178 @@ def test_scenarios_match_automatus(real_content_repo, product, template):
             assert rule.not_applicable == len(expected) - len(applies), rule.rule_id
     finally:
         jinja_expansion._set_environment(ssg.jinja, None)
+
+
+_RULE_PREFIX = "xccdf_org.ssgproject.content_rule_"
+_OVAL = "http://oval.mitre.org/XMLSchema/oval-definitions-5"
+
+
+def _write_datastream(path: Path, rules: dict) -> Path:
+    """Write a minimal data stream: {rule_id: (check systems, bash fix or None)}."""
+    body = []
+    for rule_id, (systems, fix) in rules.items():
+        body.append(f'<xccdf-1.2:Rule id="{_RULE_PREFIX}{rule_id}">')
+        if fix is not None:
+            body.append(f'<xccdf-1.2:fix system="urn:xccdf:fix:script:sh">{fix}</xccdf-1.2:fix>')
+        body += [f'<xccdf-1.2:check system="{system}"/>' for system in systems]
+        body.append("</xccdf-1.2:Rule>")
+    path.write_text(
+        '<ds:data-stream-collection xmlns:ds="http://scap.nist.gov/schema/scap/source/1.2" '
+        'xmlns:xccdf-1.2="http://checklists.nist.gov/xccdf/1.2"><ds:component id="c">'
+        '<xccdf-1.2:Benchmark id="xccdf_org.ssgproject.content_benchmark_TEST">'
+        + "".join(body)
+        + "</xccdf-1.2:Benchmark></ds:component></ds:data-stream-collection>"
+    )
+    return path
+
+
+@pytest.fixture
+def built(tmp_path, monkeypatch):
+    """A hand-written data stream in place of the product's built one."""
+    from content_agent.core.discovery import build_artifacts, scenarios
+
+    path = _write_datastream(
+        tmp_path / "ssg-ubuntu2604-ds.xml",
+        {
+            "package_aide_installed": ([_OVAL], 'apt-get install -y "aide"'),
+            "set_nftables_table": ([_OVAL], None),
+            "file_cron_deny_not_exist": ([_OVAL], None),
+        },
+    )
+    monkeypatch.setattr(scenarios, "find_datastream", lambda repo, product: path)
+    build_artifacts._datastream_cache.clear()
+    yield path
+    build_artifacts._datastream_cache.clear()
+
+
+_SELECTED = [
+    "package_aide_installed",
+    "set_nftables_table",
+    "file_cron_deny_not_exist",
+    "package_rsh-server_removed",
+]
+
+
+@requires_content_repo
+class TestDatastream:
+    def test_rule_the_data_stream_lacks(self, real_content_repo, built):
+        result = _packages("ubuntu2604", rule_ids=_SELECTED, datastream=True)
+
+        assert result.not_in_datastream == ["package_rsh-server_removed"]
+        assert "package_rsh-server_removed" not in {rule.rule_id for rule in result.rules}
+        assert result.datastream is not None
+        assert result.datastream.path == str(built)
+
+    def test_fix_installs(self, real_content_repo, built):
+        result = _packages("ubuntu2604", rule_ids=_SELECTED, datastream=True)
+
+        assert _rule(result, "package_aide_installed").fix_installs == ["aide"]
+        assert _rule(result, "file_cron_deny_not_exist").fix_installs == []
+
+    def test_scenarios_for_a_check_the_rule_lacks(self, real_content_repo, built):
+        tests_dir = real_content_repo.path / "linux_os"
+        sce = [
+            path
+            for path in next(tests_dir.rglob("set_nftables_table")).glob("tests/*.sh")
+            if "# check = sce" in path.read_text()
+        ]
+        result = _packages("ubuntu2604", rule_ids=_SELECTED, datastream=True, include_all=True)
+
+        rule = _rule(result, "set_nftables_table")
+        assert sce
+        assert rule.check_mismatch == len(sce)
+        assert not {path.name for path in sce} & {s.name for s in rule.scenarios}
+
+    def test_rules_changed_after_the_build(self, real_content_repo, built):
+        os.utime(built, (1, 1))
+        old = _packages("ubuntu2604", rule_ids=_SELECTED, datastream=True)
+        os.utime(built, (4102444800, 4102444800))  # 2100
+        new = _packages("ubuntu2604", rule_ids=_SELECTED, datastream=True)
+
+        assert old.changed_since_build == sorted(rule.rule_id for rule in old.rules)
+        assert new.changed_since_build == []
+
+    def test_template_lists_only_its_rules_the_data_stream_lacks(self, real_content_repo, built):
+        without = _packages("ubuntu2604", template="package_installed")
+        with_datastream = _packages("ubuntu2604", template="package_installed", datastream=True)
+
+        assert [rule.rule_id for rule in with_datastream.rules] == ["package_aide_installed"]
+        assert {rule.rule_id for rule in without.rules} == {
+            "package_aide_installed",
+            *with_datastream.not_in_datastream,
+        }
+
+    def test_without_the_option_nothing_is_read(self, real_content_repo, built):
+        result = _packages("ubuntu2604", rule_ids=_SELECTED)
+
+        assert result.datastream is None
+        assert result.not_in_datastream == []
+        assert _rule(result, "package_aide_installed").fix_installs == []
+
+    def test_no_data_stream_built(self, real_content_repo, monkeypatch):
+        from content_agent.core.discovery import scenarios
+
+        monkeypatch.setattr(scenarios, "find_datastream", lambda repo, product: None)
+
+        with pytest.raises(ValueError, match="build/ssg-ubuntu2604-ds.xml"):
+            _packages("ubuntu2604", rule_ids=_SELECTED, datastream=True)
+
+    @pytest.mark.asyncio
+    async def test_tool_summary_names_the_data_stream(self, real_content_repo, built):
+        from content_agent.server.handlers.tools import handle_tool_call
+
+        result = await handle_tool_call(
+            "get_scenario_packages",
+            {"product": "ubuntu2604", "rule_ids": _SELECTED, "datastream": True},
+        )
+
+        summary = result[0]["text"].partition("\n\n")[0]
+        assert f"data stream {built}" in summary
+        assert "rules not in it 1" in summary
+
+
+@requires_content_repo
+def test_datastream_reader_matches_automatus(real_content_repo):
+    from content_agent.core.discovery.build_artifacts import read_datastream_rules
+
+    paths = sorted((real_content_repo.path / "build").glob("ssg-*-ds.xml"))
+    if not paths:
+        pytest.skip("No data stream is built in the content repository")
+    _automatus_common(real_content_repo.path)
+    from tests.ssg_test_suite import xml_operations
+
+    xccdf = "{http://checklists.nist.gov/xccdf/1.2}"
+    for path in paths:
+        rules = read_datastream_rules(path)
+        benchmark = next(
+            element.get("id")
+            for _, element in ET.iterparse(path)
+            if element.tag == f"{xccdf}Benchmark"
+        )
+        automatus_ids = xml_operations.get_all_rules_in_benchmark(str(path), benchmark)
+        assert set(rules) == {rule_id.removeprefix(_RULE_PREFIX) for rule_id in automatus_ids}
+
+        # Each Automatus call parses the whole file, so check a spread of rules, plus
+        # the first with an SCE check, without a bash fix, and with an xccdf:sub in it
+        sample = set(sorted(rules)[:: max(1, len(rules) // 12)])
+        with_sce = [rule_id for rule_id, rule in sorted(rules.items()) if "sce" in rule.checks]
+        no_fix = [rule_id for rule_id, rule in sorted(rules.items()) if rule.bash_fix is None]
+        sample.update(with_sce[:1] + no_fix[:1])
+        for _, element in ET.iterparse(path):
+            if element.tag == f"{xccdf}Rule" and any(
+                fix.get("system") == "urn:xccdf:fix:script:sh" and len(fix)
+                for fix in element.findall(f"{xccdf}fix")
+            ):
+                sample.add(element.get("id", "").removeprefix(_RULE_PREFIX))
+                break
+        for rule_id in sorted(sample):
+            checks = xml_operations.find_checks_in_rule(
+                str(path), benchmark, _RULE_PREFIX + rule_id
+            )
+            fix = xml_operations.find_fix_in_benchmark(
+                str(path), benchmark, _RULE_PREFIX + rule_id, "bash"
+            )
+            assert rules[rule_id].checks == checks, rule_id
+            assert rules[rule_id].bash_fix == (
+                "".join(fix.itertext()) if fix is not None else None
+            ), rule_id

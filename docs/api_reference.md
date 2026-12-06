@@ -250,6 +250,7 @@ List the packages a product's test scenarios declare and install. Scenarios are 
 - `profile_id` (string, optional): Read the rules this profile selects for the product
 - `template` (string, optional): Read the rules that use this template for the product. A rule that picks its template with Jinja2 counts when it picks this one.
 - `include_all` (boolean, optional, default: false): List every scenario that applies, not only those that declare or install packages
+- `datastream` (boolean, optional, default: false): Also read the product's built data stream, `build/ssg-<product>-ds.xml` or `build/<product>/ssg-<product>-ds.xml`. An error if neither exists.
 
 **Returns:** ScenarioPackages object
 
@@ -260,6 +261,12 @@ Each scenario lists:
 - `undeclared`: script installs in neither `packages` nor `installs`. Where the test image lacks one, the scenario fails in setup instead of being skipped.
 
 Scenarios whose `# platform =` doesn't match the product are counted in `not_applicable`, not listed. The top-level `packages` lists each package in `installs` once, with the rules that need it. Rule IDs the product has no rule for go in `unknown_rules`, and a rule that fails to load or a scenario that fails to expand goes in `errors`.
+
+With `datastream`, the tool also reads what Automatus reads from the data stream:
+- Selected rules the data stream doesn't hold go in `not_in_datastream` and aren't loaded. Automatus doesn't test them.
+- A scenario whose `# check =` matches none of the rule's check types in the data stream (`oval` or `sce`) is counted in the rule's `check_mismatch`, not listed, and its packages aren't in the summary.
+- Each rule lists `fix_installs`: the packages its bash fix installs, parsed like `script_installs`. A fail scenario runs the fix, so it fails where such a package is missing, whatever the scenario's header says.
+- `datastream` gives the file's path and modification time. `changed_since_build` lists returned rules whose directory has a file outside `tests/` modified after it. Changes to templates, macros or profiles don't count.
 
 **Example** (`rule_ids: ["file_cron_deny_not_exist", "firewall_single_service_active"]` for `ubuntu2604`, one scenario shown per rule):
 ```json
@@ -272,6 +279,8 @@ Scenarios whose `# platform =` doesn't match the product are counted in `not_app
       "template": "file_existence",
       "scenario_count": 2,
       "not_applicable": 0,
+      "check_mismatch": 0,
+      "fix_installs": [],
       "scenarios": [
         {
           "name": "dne.pass.sh",
@@ -288,6 +297,8 @@ Scenarios whose `# platform =` doesn't match the product are counted in `not_app
       "template": null,
       "scenario_count": 3,
       "not_applicable": 0,
+      "check_mismatch": 0,
+      "fix_installs": [],
       "scenarios": [
         {
           "name": "multiple.fail.sh",
@@ -302,6 +313,9 @@ Scenarios whose `# platform =` doesn't match the product are counted in `not_app
   ],
   "packages": [{"package": "cron", "rules": ["file_cron_deny_not_exist"]}],
   "unknown_rules": [],
+  "datastream": null,
+  "not_in_datastream": [],
+  "changed_since_build": [],
   "errors": []
 }
 ```
@@ -882,6 +896,8 @@ List requirements in a control file that need rule mappings. Returns requirement
     template?: string;
     scenario_count: number;
     not_applicable: number;
+    check_mismatch: number;   // with datastream
+    fix_installs: string[];   // with datastream
     scenarios: {
       name: string;
       source: "rule" | "template";
@@ -893,6 +909,9 @@ List requirements in a control file that need rule mappings. Returns requirement
   }[];
   packages: { package: string; rules: string[] }[];
   unknown_rules: string[];
+  datastream?: { path: string; built: string };  // with datastream
+  not_in_datastream: string[];
+  changed_since_build: string[];
   errors: { rule_id: string; scenario?: string; message: string }[];
 }
 ```

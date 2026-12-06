@@ -47,7 +47,7 @@ Other changes:
   OVAL or remediation files alone do not make an entry true, and an omitted
   product has no reported result.
 - `mcp` is capped below 2.0, because 2.x crashes the server on startup.
-- `get_scenario_packages` loads rules' test scenarios for a product the way Automatus does and lists the packages each one declares and installs. At content `dc3edec123`, 347 ubuntu2604 scenarios in 179 rules install a package their header doesn't declare, so they fail in setup on a test image that lacks it instead of being skipped. The [design record](openspec/changes/archive/2026-12-06-scenario-packages/design.md) explains how it follows Automatus.
+- `get_scenario_packages` loads rules' test scenarios for a product the way Automatus does and lists the packages each one declares and installs. At content `dc3edec123`, 347 ubuntu2604 scenarios in 179 rules install a package their header doesn't declare, so they fail in setup on a test image that lacks it instead of being skipped. The [design record](openspec/changes/archive/2026-12-06-scenario-packages/design.md) explains how it follows Automatus. With `datastream`, it also reads the product's built data stream for the rules Automatus would test, their `# check =` types, and the packages their bash fixes install ([design record](openspec/changes/archive/2026-12-06-scenario-packages-datastream/design.md)).
 - MCP tests now exercise SDK sessions and the stdio entry point. Resource reads
   return JSON with the right MIME type and serialized timestamps. Parameterized
   URIs appear in `resources/templates/list`. Failed tool calls set `isError`, and
@@ -299,7 +299,7 @@ For full parameter details and response schemas, see the [API Reference](docs/ap
 - `get_template_schema` - Get template parameter schema
 - `list_profiles` - List profiles for a product or all products
 - `get_profile_details` - Get detailed profile information
-- `get_scenario_packages` - List the packages a product's test scenarios declare in their `# packages =` header and install in their scripts
+- `get_scenario_packages` - List the packages a product's test scenarios declare in their `# packages =` header and install in their scripts. With `datastream`, also read the built data stream: the rules in it, `# check =`, and the packages bash fixes install
 
 ### Build Artifacts
 
