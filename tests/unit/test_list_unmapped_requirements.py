@@ -145,3 +145,39 @@ class TestListUnmappedRequirements:
         assert results is not None
         assert len(results) == 1
         assert len(results[0].description) == 300
+
+
+class TestUnmappedRequirementProduct:
+    """Each result names the product whose version of the control file it comes from."""
+
+    @staticmethod
+    def _results(control_file, product=None):
+        from content_agent.core.discovery.controls import ControlDiscovery
+
+        with patch("content_agent.core.discovery.controls.get_content_repository"):
+            discovery = ControlDiscovery()
+        with patch.object(discovery, "get_control_details", return_value=control_file):
+            return discovery.list_unmapped_requirements("cis_test", product=product)
+
+    def test_product_asked_for(self):
+        cf = _make_control_file("cis_test", controls=[_make_requirement("R1")])
+
+        results = self._results(cf, product="ubuntu2604")
+
+        assert [r.product for r in results] == ["ubuntu2604"]
+
+    def test_product_whose_directory_holds_the_file(self, tmp_path):
+        cf = _make_control_file("cis_test", controls=[_make_requirement("R1")])
+        cf.source_dir = tmp_path / "products" / "ubuntu2604" / "controls"
+
+        results = self._results(cf)
+
+        assert [r.product for r in results] == ["ubuntu2604"]
+
+    def test_global_control_file(self, tmp_path):
+        cf = _make_control_file("cis_test", controls=[_make_requirement("R1")])
+        cf.source_dir = tmp_path / "controls"
+
+        results = self._results(cf)
+
+        assert [r.product for r in results] == [None]

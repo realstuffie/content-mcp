@@ -32,6 +32,20 @@ The tool SHALL accept an optional `status_filter` parameter to override the defa
 - **WHEN** `list_unmapped_requirements(control_id="test", status_filter=["manual", "pending"])` is called
 - **THEN** requirements with `status="manual"` or `status="pending"` or `rules=[]` are returned
 
+### Requirement: Product of each requirement
+
+Each returned requirement SHALL give in `product` the product whose version of the control file it comes from, as `get_control_rule_index` does: the `product` asked for, or else the product whose `products/<product>/controls` directory holds the file, or null for a global control file.
+
+#### Scenario: Product-specific control file
+
+- **WHEN** `list_unmapped_requirements(control_id="cis_ubuntu2604", product="ubuntu2604")` is called and `cis_ubuntu2604.yml` is in `products/ubuntu2604/controls/`
+- **THEN** every returned requirement has `product` `"ubuntu2604"`
+
+#### Scenario: Global control file without a product
+
+- **WHEN** `list_unmapped_requirements(control_id="anssi")` is called and `anssi.yml` is in `controls/`
+- **THEN** every returned requirement has `product` null
+
 ### Requirement: Return None for nonexistent control
 
 The tool SHALL return `None` when the control file does not exist in any of the resolved directories.
