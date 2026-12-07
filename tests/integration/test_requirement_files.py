@@ -1,5 +1,7 @@
 """Integration tests for control files that keep requirements in a subdirectory."""
 
+import pytest
+
 from tests.conftest import requires_content_repo
 
 
@@ -100,3 +102,17 @@ class TestPoliciesWithoutAProduct:
         }
         assert {"fedora", "rhel8", "rhel9", "rhel10"} <= with_nist
         assert {r.product for r in index.requirements} == with_nist
+
+
+@requires_content_repo
+class TestUnmappedRequirementProduct:
+    @pytest.mark.parametrize("product", ["ubuntu2604", None])
+    def test_product_specific_control_names_its_product(self, real_content_repo, product):
+        from content_agent.core.discovery.controls import list_unmapped_requirements
+
+        results = list_unmapped_requirements(
+            "cis_ubuntu2604", status_filter=["manual"], product=product
+        )
+
+        assert results
+        assert {r.product for r in results} == {"ubuntu2604"}

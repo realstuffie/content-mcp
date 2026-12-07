@@ -10,7 +10,7 @@ See docs/COMPLIANCEASCODE_REFERENCE.md for more details.
 """
 
 import logging
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -505,6 +505,29 @@ class RuleDiscovery:
             for rule_id, entries in index.items()
             if any(entry_product == product for entry_product, _ in entries)
         } | self._hidden_profile_rules.get(product, set())
+
+    def profile_rule_counts(
+        self, hidden_profiles: Iterable[tuple[str, str]] = ()
+    ) -> dict[tuple[str, str], int]:
+        """Return how many rules profiles select, by (product, profile ID).
+
+        Selectable profiles are counted from the profile index, which is resolved
+        the way the build resolves profiles and is reused until its files change.
+        The index keeps only the union of each product's hidden profiles, so the
+        hidden profiles asked for are resolved here, with one resolver.
+        """
+        from content_agent.core.discovery.profiles import ProfileDiscovery
+
+        counts: dict[tuple[str, str], int] = {}
+        for entries in self._ensure_profile_rule_index().values():
+            for key in entries:
+                counts[key] = counts.get(key, 0) + 1
+        hidden = list(hidden_profiles)
+        if hidden:
+            resolver = self._profile_resolver(ProfileDiscovery())
+            for product, profile_id in hidden:
+                counts[(product, profile_id)] = len(resolver.resolve_profile(product, profile_id))
+        return counts
 
     def get_rule_product_availability(self, rule_id: str) -> RuleProductAvailability | None:
         """Determine which products include a rule and in which profiles.

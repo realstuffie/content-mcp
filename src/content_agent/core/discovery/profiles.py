@@ -117,7 +117,8 @@ class ProfileDiscovery:
             selections=selections,
             variables=variables,
             file_path=str(profile_path.relative_to(self.content_repo.path)),
-            rule_count=len(selections),
+            # Counting needs the profile resolved; get_profile_details() below does it
+            rule_count=None,
             control_file=control_file,
             filter_rules=data.get("filter_rules"),
         )
@@ -145,7 +146,6 @@ class ProfileDiscovery:
             content = f.read()
 
         data = self._parse_profile(content)
-        selections = data.get("selections", [])
 
         return ProfileSummary(
             profile_id=profile_id,
@@ -153,7 +153,8 @@ class ProfileDiscovery:
             description=(data.get("description") or "")[:200],  # Truncate
             product=product,
             hidden=data["hidden"],
-            rule_count=len(selections),
+            # Counting needs the profile resolved; list_profiles() below does it
+            rule_count=None,
         )
 
     def _parse_profile(self, content: str) -> dict:
@@ -263,6 +264,10 @@ def list_profiles(
 ) -> DiscoveryResult[ProfileSummary]:
     """List profiles for a product or all products.
 
+    Each profile's rule_count is the number of rules it selects once resolved:
+    control references expanded, extends followed, !rule entries removed and
+    filter_rules applied, as in the build.
+
     Args:
         product: Optional product filter
         include_hidden: Include build-only profiles omitted from XCCDF profiles
@@ -271,7 +276,16 @@ def list_profiles(
         DiscoveryResult with ProfileSummary items and any parse errors
     """
     discovery = ProfileDiscovery()
-    return discovery.list_profiles(product, include_hidden=include_hidden)
+    result = discovery.list_profiles(product, include_hidden=include_hidden)
+    if result.items:
+        from content_agent.core.discovery.rules import RuleDiscovery
+
+        counts = RuleDiscovery().profile_rule_counts(
+            (summary.product, summary.profile_id) for summary in result.items if summary.hidden
+        )
+        for summary in result.items:
+            summary.rule_count = counts.get((summary.product, summary.profile_id), 0)
+    return result
 
 
 def get_profile_details(profile_id: str, product: str) -> ProfileDetails | None:
@@ -282,7 +296,14 @@ def get_profile_details(profile_id: str, product: str) -> ProfileDetails | None:
         product: Product identifier
 
     Returns:
-        ProfileDetails or None if not found
+        ProfileDetails or None if not found. Its rule_count is the number of
+        rules the profile selects once resolved, as in list_profiles().
     """
     discovery = ProfileDiscovery()
-    return discovery.get_profile_details(profile_id, product)
+    details = discovery.get_profile_details(profile_id, product)
+    if details is not None:
+        from content_agent.core.discovery.rules import RuleDiscovery
+
+        selected = RuleDiscovery().rules_in_profile(product, profile_id)
+        details.rule_count = len(selected) if selected is not None else None
+    return details

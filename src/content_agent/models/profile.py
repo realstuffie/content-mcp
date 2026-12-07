@@ -13,7 +13,13 @@ class ProfileSummary(BaseModel):
     description: str | None = Field(None, description="Profile description")
     product: str = Field(..., description="Product this profile belongs to")
     hidden: bool = Field(False, description="Build-only profile, omitted from selectable profiles")
-    rule_count: int | None = Field(None, description="Number of rules in profile")
+    rule_count: int | None = Field(
+        None,
+        description=(
+            "Number of rules the profile selects once resolved: control references "
+            "expanded, extends followed, !rule entries removed, filter_rules applied"
+        ),
+    )
 
     model_config = ConfigDict(
         json_schema_extra={
@@ -37,12 +43,24 @@ class ProfileDetails(BaseModel):
     product: str = Field(..., description="Product identifier")
     hidden: bool = Field(False, description="Build-only profile, omitted from selectable profiles")
     extends: str | None = Field(None, description="Parent profile if this extends another")
-    selections: list[str] = Field(default_factory=list, description="Selected rule IDs")
+    selections: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Selections as the profile file writes them: rule IDs, control references "
+            "such as cis_ubuntu2604:all:l1_server, and !rule removals"
+        ),
+    )
     variables: dict[str, str] = Field(
         default_factory=dict, description="Profile-specific variable values"
     )
     file_path: str = Field(..., description="Path to profile file")
-    rule_count: int = Field(..., description="Total number of rules")
+    rule_count: int | None = Field(
+        None,
+        description=(
+            "Number of rules the profile selects once resolved: control references "
+            "expanded, extends followed, !rule entries removed, filter_rules applied"
+        ),
+    )
     control_file: str | None = Field(
         None, description="Control file if profile is based on controls"
     )

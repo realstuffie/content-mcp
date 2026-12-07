@@ -230,9 +230,21 @@ Visibility follows the content build's loader. That loader keeps YAML boolean
 scalars as text, so even `hidden: false` is a nonempty value and hides a profile.
 An absent, null, empty, or numeric zero value leaves it selectable.
 
+`rule_count` is the number of rules the profile selects once resolved as the
+build resolves it: control references such as `cis_ubuntu2604:all:l1_server`
+expanded to their rules, `extends` followed, `!rule` entries removed, and
+`filter_rules` applied. Selectable profiles are counted from the server's profile
+index. The first call that needs it builds the index, about 10 seconds, and later
+calls reuse it until a rule, profile, control file or product file changes. Hidden
+profiles are resolved when they are listed.
+
 #### get_profile_details
 
-Get detailed information about a profile.
+Get detailed information about a profile. `selections` lists the profile's
+selections as its file writes them: rule IDs, control references and `!rule`
+removals. `rule_count` counts the rules they resolve to, as in `list_profiles`.
+The profile is resolved on its own, without the profile index, in well under a
+second.
 
 **Parameters:**
 - `profile_id` (string, required): Profile identifier

@@ -75,6 +75,17 @@ def _product_of(control_file: Path) -> str | None:
     return _product_of_controls_dir(control_file.parent)
 
 
+def _requirement_product(control: ControlFile, product: str | None) -> str | None:
+    """Return the product a control file's requirements are labelled with.
+
+    That's the product asked for, or else the product whose controls directory
+    holds the file, or None for a global file.
+    """
+    if product:
+        return product
+    return _product_of_controls_dir(control.source_dir) if control.source_dir else None
+
+
 def requirements_directory(control_file: Path, data: Any) -> Path | None:
     """Return the directory holding a policy's requirement files, if it has one.
 
@@ -492,11 +503,7 @@ class ControlDiscovery:
                 versions.append((control_id, control_file))
 
         for control_id, control_file in versions:
-            file_product = product or (
-                _product_of_controls_dir(control_file.source_dir)
-                if control_file.source_dir
-                else None
-            )
+            file_product = _requirement_product(control_file, product)
 
             controls_indexed += 1
             flat_controls = self._flatten_controls(control_file.controls)
@@ -833,6 +840,7 @@ class ControlDiscovery:
                 results.append(
                     IndexedRequirement(
                         control_id=control_id,
+                        product=_requirement_product(control, product),
                         requirement_id=req.id,
                         title=req.title,
                         description=description,

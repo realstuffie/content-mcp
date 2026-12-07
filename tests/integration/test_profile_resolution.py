@@ -101,3 +101,50 @@ class TestProductRuleSetsWithRealContent:
         assert availability is not None
         assert "ocp4" not in availability.products_in_profiles
         assert "rhel9" in availability.products_in_profiles
+
+
+@requires_content_repo
+class TestProfileRuleCountsWithRealContent:
+    """rule_count is the number of rules a profile selects once resolved."""
+
+    def test_control_reference_counts_its_rules(self, real_content_repo):
+        from content_agent.core.discovery.profiles import get_profile_details, list_profiles
+        from content_agent.core.discovery.rules import RuleDiscovery
+
+        # cis_level1_server's only selection is cis_ubuntu2604:all:l1_server
+        listed = {p.profile_id: p for p in list_profiles("ubuntu2604").items}
+        details = get_profile_details("cis_level1_server", "ubuntu2604")
+        selected = RuleDiscovery().rules_in_profile("ubuntu2604", "cis_level1_server")
+
+        assert details is not None and selected is not None
+        assert details.selections == ["cis_ubuntu2604:all:l1_server"]
+        assert listed["cis_level1_server"].rule_count == len(selected) > 100
+        assert details.rule_count == len(selected)
+
+    def test_rule_list_counts_its_rules(self, real_content_repo):
+        from content_agent.core.discovery.profiles import list_profiles
+
+        listed = {p.profile_id: p for p in list_profiles("opensuse").items}
+
+        assert listed["standard"].rule_count == 3
+
+    def test_hidden_profile_is_resolved_when_listed(self, real_content_repo):
+        from content_agent.core.discovery.profiles import list_profiles
+        from content_agent.core.discovery.rules import RuleDiscovery
+
+        listed = {p.profile_id: p for p in list_profiles("ubuntu2604", include_hidden=True).items}
+        selected = RuleDiscovery().rules_in_profile("ubuntu2604", "default")
+
+        assert listed["default"].hidden
+        assert selected is not None
+        assert listed["default"].rule_count == len(selected)
+
+    async def test_tool_reports_the_resolved_count(self, real_content_repo):
+        import json
+
+        from content_agent.server.handlers.tools import handle_tool_call
+
+        result = await handle_tool_call("list_profiles", {"product": "ubuntu2604"})
+
+        counts = {p["profile_id"]: p["rule_count"] for p in json.loads(result[0]["text"])}
+        assert counts["cis_level1_server"] > 100
